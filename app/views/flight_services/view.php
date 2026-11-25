@@ -350,6 +350,118 @@ $puedeGestionarArchivo = in_array($rolActual, ['Administrador', 'Líder SVC'], t
 </script>
 <?php endif; ?>
 
+<!-- Firma (mouse o dedo en celular) -->
+<?php
+    $puedeFirmar = in_array($rolActual, ['Administrador', 'Líder SVC'], true);
+    $tieneFirma  = !empty($service['firma_path']);
+?>
+<?php if ($puedeFirmar): ?>
+<div class="col-md-6">
+    <div class="card h-100">
+        <div class="card-header"><h5><i class="bi bi-pen-fill"></i> Firma</h5></div>
+        <div class="card-body">
+            <?php if ($tieneFirma): ?>
+            <div id="firma_actual">
+                <img src="<?= BASE_URL ?>/flight-services/firma/<?= (int)$service['id'] ?>?v=<?= md5($service['firma_path']) ?>"
+                     alt="Firma" style="width:100%;max-width:360px;aspect-ratio:3/1;object-fit:contain;border:1px solid #ccc;border-radius:6px;background:#fff;">
+            </div>
+            <?php endif; ?>
+            <?php if ($puedeFirmar): ?>
+            <div id="firma_editor" <?= $tieneFirma ? 'hidden' : '' ?>>
+                <p class="mb-2" style="font-size:13px;">Firme dentro del recuadro con el mouse o con el dedo.</p>
+                <canvas id="firma_canvas" width="600" height="200"
+                        style="width:100%;max-width:480px;aspect-ratio:3/1;border:2px dashed #888;border-radius:6px;background:#fff;touch-action:none;cursor:crosshair;display:block;"></canvas>
+                <div class="d-flex gap-2 mt-2 flex-wrap">
+                    <button type="button" id="firma_limpiar" class="btn btn-outline-secondary flex-fill flex-sm-grow-0"><i class="bi bi-eraser"></i> Limpiar</button>
+                    <button type="button" id="firma_guardar" class="btn btn-primary flex-fill flex-sm-grow-0"><i class="bi bi-save"></i> Guardar firma</button>
+                    <?php if ($tieneFirma): ?>
+                    <button type="button" id="firma_cancelar" class="btn btn-link">Cancelar</button>
+                    <?php endif; ?>
+                </div>
+                <div id="firma_msg" class="mt-2" style="font-size:13px;"></div>
+            </div>
+            <?php if ($tieneFirma): ?>
+            <div class="mt-2 d-flex gap-2" id="firma_acciones">
+                <button type="button" id="firma_cambiar" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil"></i> Volver a firmar</button>
+                <a href="<?= BASE_URL ?>/flight-services/firma-delete/<?= (int)$service['id'] ?>" class="btn btn-outline-danger btn-sm"
+                   onclick="return confirm('¿Eliminar la firma?');"><i class="bi bi-trash"></i> Eliminar</a>
+            </div>
+            <?php endif; ?>
+            <?php elseif (!$tieneFirma): ?>
+            <p class="text-muted mb-0">Sin firma.</p>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    const cv = document.getElementById('firma_canvas');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const msg = document.getElementById('firma_msg');
+    let dibujando = false, hayTrazo = false, last = null;
+
+    function limpiar() {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 4;
+        ctx.lineCap = ctx.lineJoin = 'round';
+        hayTrazo = false;
+        if (msg) msg.textContent = '';
+    }
+    function pos(e) {
+        const r = cv.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height };
+    }
+    cv.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        cv.setPointerCapture(e.pointerId);
+        dibujando = true; last = pos(e);
+        ctx.beginPath(); ctx.arc(last.x, last.y, 2, 0, Math.PI * 2); ctx.fillStyle = '#111'; ctx.fill();
+        hayTrazo = true;
+    });
+    cv.addEventListener('pointermove', function (e) {
+        if (!dibujando) return;
+        e.preventDefault();
+        const p = pos(e);
+        ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+        last = p;
+    });
+    ['pointerup', 'pointercancel'].forEach(function (ev) {
+        cv.addEventListener(ev, function () { dibujando = false; });
+    });
+
+    document.getElementById('firma_limpiar').addEventListener('click', limpiar);
+    const cambiar = document.getElementById('firma_cambiar'), cancelar = document.getElementById('firma_cancelar');
+    const editor = document.getElementById('firma_editor');
+    if (cambiar) cambiar.addEventListener('click', function () {
+        editor.hidden = false; document.getElementById('firma_acciones').hidden = true;
+        document.getElementById('firma_actual').hidden = true; limpiar();
+    });
+    if (cancelar) cancelar.addEventListener('click', function () {
+        editor.hidden = true; document.getElementById('firma_acciones').hidden = false;
+        document.getElementById('firma_actual').hidden = false;
+    });
+
+    document.getElementById('firma_guardar').addEventListener('click', function () {
+        if (!hayTrazo) { msg.textContent = 'Dibuje la firma antes de guardar.'; msg.style.color = '#c0392b'; return; }
+        const btn = this; btn.disabled = true;
+        const fd = new FormData();
+        fd.append('firma', cv.toDataURL('image/png'));
+        fetch('<?= BASE_URL ?>/flight-services/firma/<?= (int)$service['id'] ?>', { method: 'POST', body: fd })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.ok) { location.reload(); return; }
+                msg.textContent = d.error || 'No se pudo guardar la firma.'; msg.style.color = '#c0392b'; btn.disabled = false;
+            })
+            .catch(function () { msg.textContent = 'Error de conexión.'; msg.style.color = '#c0392b'; btn.disabled = false; });
+    });
+    limpiar();
+})();
+</script>
+<?php endif; ?>
+
 <!-- Observaciones -->
 <?php if (!empty($service['equipo_gse_inoperativo']) || !empty($service['observaciones'])): ?>
 <div class="col-12">

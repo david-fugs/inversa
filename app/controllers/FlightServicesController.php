@@ -15,6 +15,13 @@ class FlightServicesController extends Controller {
     private const ROLES_GESTIONAN_ARCHIVO = ['Administrador', 'Líder SVC'];
 
     private const ARCHIVO_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+    // Firma: el lienzo del navegador genera siempre PNG de 600x200 (3:1);
+    // en Excel se dibuja siempre a 120x40 px dentro de filas de 45 pt.
+    private const FIRMA_PNG_W = 600;
+    private const FIRMA_PNG_H = 200;
+    private const FIRMA_EXCEL_W_PX = 120;
+    private const FIRMA_EXCEL_H_PX = 40;
+    private const FIRMA_ROW_HEIGHT_PT = 45;
 
     /** Determina si el usuario en sesión puede subir/eliminar el PDF
      *  adjunto: siempre Administrador y Líder SVC, y además cualquier
@@ -26,6 +33,11 @@ class FlightServicesController extends Controller {
             return true;
         }
         return $rol === 'Colaborador' && (bool)Session::get('user_puede_subir_pdf');
+    }
+
+    /** Firmar / ver / eliminar la firma: solo Administrador y Líder SVC. */
+    private function puedeFirmar(): bool {
+        return in_array(Session::get('user_rol'), ['Administrador', 'Líder SVC'], true);
     }
 
     private FlightService $model;
@@ -699,6 +711,84 @@ class FlightServicesController extends Controller {
         $this->redirectWith($volver, 'success', 'Anfitrión guardado correctamente.');
     }
 
+    /** Guardar la firma dibujada (PNG en data URL) de un servicio de vuelo. */
+    public function saveFirma(string $id): void {
+        $serviceId = (int)$id;
+        if (!$this->puedeFirmar()) {
+            $this->json(['ok' => false, 'error' => 'No tiene permiso para firmar.'], 403);
+        }
+        $service = $this->model->findById($serviceId);
+        if (!$service) {
+            $this->json(['ok' => false, 'error' => 'Servicio no encontrado.'], 404);
+        }
+
+        $data = (string)($_POST['firma'] ?? '');
+        if (!preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $data, $m)) {
+            $this->json(['ok' => false, 'error' => 'Firma inválida.'], 422);
+        }
+        $png  = base64_decode($m[1], true);
+        $info = ($png !== false && strlen($png) <= self::ARCHIVO_MAX_BYTES) ? @getimagesizefromstring($png) : false;
+        if (!$info || $info[2] !== IMAGETYPE_PNG || $info[0] !== self::FIRMA_PNG_W || $info[1] !== self::FIRMA_PNG_H) {
+            $this->json(['ok' => false, 'error' => 'La imagen de la firma no es válida.'], 422);
+        }
+
+        if (!is_dir(FLIGHT_SERVICES_UPLOADS_PATH)) {
+            mkdir(FLIGHT_SERVICES_UPLOADS_PATH, 0755, true);
+        }
+        $stored = 'firma_' . $serviceId . '_' . bin2hex(random_bytes(6)) . '.png';
+        if (file_put_contents(FLIGHT_SERVICES_UPLOADS_PATH . '/' . $stored, $png) === false) {
+            $this->json(['ok' => false, 'error' => 'No se pudo guardar la firma.'], 500);
+        }
+        if (!empty($service['firma_path'])) {
+            $anterior = FLIGHT_SERVICES_UPLOADS_PATH . '/' . basename($service['firma_path']);
+            if (is_file($anterior)) @unlink($anterior);
+        }
+        $this->model->setFirma($serviceId, $stored);
+        $this->json(['ok' => true]);
+    }
+
+    /** Mostrar la imagen de la firma. */
+    public function firma(string $id): void {
+        if (!$this->puedeFirmar()) {
+            http_response_code(403);
+            exit;
+        }
+        $service = $this->model->findById((int)$id);
+        $ruta = ($service && !empty($service['firma_path']))
+            ? FLIGHT_SERVICES_UPLOADS_PATH . '/' . basename($service['firma_path']) : '';
+        if ($ruta === '' || !is_file($ruta)) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: image/png');
+        header('Content-Length: ' . filesize($ruta));
+        header('Cache-Control: private, max-age=0, must-revalidate');
+        header('X-Content-Type-Options: nosniff');
+        readfile($ruta);
+        exit;
+    }
+
+    /** Eliminar la firma de un servicio de vuelo. */
+    public function deleteFirma(string $id): void {
+        $serviceId = (int)$id;
+        $volver    = 'flight-services/view/' . $serviceId;
+        if (!$this->puedeFirmar()) {
+            $this->redirectWith($volver, 'error', 'No tiene permiso para eliminar la firma.');
+            return;
+        }
+        $service = $this->model->findById($serviceId);
+        if (!$service) {
+            $this->redirectWith('flight-services', 'error', 'Servicio no encontrado.');
+            return;
+        }
+        if (!empty($service['firma_path'])) {
+            $f = FLIGHT_SERVICES_UPLOADS_PATH . '/' . basename($service['firma_path']);
+            if (is_file($f)) @unlink($f);
+        }
+        $this->model->setFirma($serviceId, null);
+        $this->redirectWith($volver, 'success', 'Firma eliminada.');
+    }
+
     /** Eliminar el PDF adjunto de un servicio de vuelo */
     public function deleteFile(string $id): void {
         $serviceId = (int)$id;
@@ -1059,6 +1149,13 @@ class FlightServicesController extends Controller {
                     'registrado_por'         => 'Registrado por',
                 ],
             ],
+            [
+                'title' => 'FIRMA',
+                'color' => '#34495E',
+                'columns' => [
+                    'firma' => 'Firma',
+                ],
+            ],
         ];
     }
 
@@ -1073,6 +1170,8 @@ class FlightServicesController extends Controller {
         ];
 
         switch ($key) {
+            case 'firma':
+                return ''; // la imagen se dibuja aparte (ver downloadExcel)
             case 'mes':
                 return FlightService::$meses[(int)$service['mes']] ?? (string)$service['mes'];
             case 'quincena':
@@ -1639,6 +1738,7 @@ XML;
         }
         foreach ($flatLabels as $i => $label) {
             $width = max(10, min(30, (int)round(mb_strlen($label) * 1.15) + 3));
+            if ($label === 'Firma') $width = 22;
             $colsXml .= '<col min="' . ($i + 1) . '" max="' . ($i + 1) . '" width="' . $width . '" customWidth="1"/>';
         }
 
@@ -1682,13 +1782,20 @@ XML;
         $sheetXml .= '</row>';
 
         // ── Filas de datos ──
+        $firmaImages = []; // firmas a dibujar: ['col'=>0-based, 'row'=>0-based, 'file'=>ruta]
         foreach ($services as $i => $s) {
             $rowNum = $dataStart + $i;
             $baseStyle = $i % 2 === 0 ? self::XLSX_STYLE_DATA_EVEN : self::XLSX_STYLE_DATA_ODD;
-            $sheetXml .= '<row r="' . $rowNum . '">';
+            $sheetXml .= '<row r="' . $rowNum . '" ht="' . self::FIRMA_ROW_HEIGHT_PT . '" customHeight="1">';
             $col = 1;
             foreach ($columnGroups as $group) {
                 foreach ($group['columns'] as $key => $label) {
+                    if ($key === 'firma' && !empty($s['firma_path'])) {
+                        $firmaFile = FLIGHT_SERVICES_UPLOADS_PATH . '/' . basename($s['firma_path']);
+                        if (is_file($firmaFile)) {
+                            $firmaImages[] = ['col' => $col - 1, 'row' => $rowNum - 1, 'file' => $firmaFile];
+                        }
+                    }
                     $isHighlight = $key === 'sillas_ruedas' && (int)($s['sillas_ruedas'] ?? 0) > 0;
                     $style = $isHighlight ? self::XLSX_STYLE_DATA_HIGHLIGHT : $baseStyle;
                     $value = $this->exportFormatCell($key, $s);
@@ -1737,13 +1844,32 @@ XML;
             . '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' . $emuW . '" cy="' . $emuH . '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
             . '</xdr:pic>'
             . '<xdr:clientData/>'
-            . '</xdr:oneCellAnchor>'
-            . '</xdr:wsDr>';
+            . '</xdr:oneCellAnchor>';
 
+        // Firmas: todas con el mismo tamaño fijo, centradas en su celda.
         $drawingRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>'
-            . '</Relationships>';
+            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>';
+        $sigW = self::FIRMA_EXCEL_W_PX * 9525;
+        $sigH = self::FIRMA_EXCEL_H_PX * 9525;
+        $sigColOff = 6 * 9525;
+        $sigRowOff = (int)((self::FIRMA_ROW_HEIGHT_PT * 96 / 72 - self::FIRMA_EXCEL_H_PX) / 2 * 9525);
+        foreach ($firmaImages as $n => $img) {
+            $rid = 'rId' . ($n + 2);
+            $drawingRels .= '<Relationship Id="' . $rid . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/firma' . ($n + 1) . '.png"/>';
+            $drawingXml .= '<xdr:oneCellAnchor>'
+                . '<xdr:from><xdr:col>' . $img['col'] . '</xdr:col><xdr:colOff>' . $sigColOff . '</xdr:colOff><xdr:row>' . $img['row'] . '</xdr:row><xdr:rowOff>' . $sigRowOff . '</xdr:rowOff></xdr:from>'
+                . '<xdr:ext cx="' . $sigW . '" cy="' . $sigH . '"/>'
+                . '<xdr:pic>'
+                . '<xdr:nvPicPr><xdr:cNvPr id="' . ($n + 3) . '" name="Firma ' . ($n + 1) . '"/><xdr:cNvPicPr/></xdr:nvPicPr>'
+                . '<xdr:blipFill><a:blip r:embed="' . $rid . '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+                . '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' . $sigW . '" cy="' . $sigH . '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
+                . '</xdr:pic>'
+                . '<xdr:clientData/>'
+                . '</xdr:oneCellAnchor>';
+        }
+        $drawingXml .= '</xdr:wsDr>';
+        $drawingRels .= '</Relationships>';
 
         $sheetRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -1819,6 +1945,9 @@ XML;
         $zip->addFromString('xl/drawings/drawing1.xml', $drawingXml);
         $zip->addFromString('xl/drawings/_rels/drawing1.xml.rels', $drawingRels);
         $zip->addFromString('xl/media/image1.png', file_get_contents($logoPath));
+        foreach ($firmaImages as $n => $img) {
+            $zip->addFile($img['file'], 'xl/media/firma' . ($n + 1) . '.png');
+        }
         $zip->close();
 
         $bytes = file_get_contents($tmpFile);

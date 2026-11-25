@@ -580,7 +580,7 @@ class Facturacion extends Model
         $aguaPotable = ['Svc de Agua Potable', fn($s) => (int)$s['potable']];
         $tractorSvc  = ['Svc de Tractor 30 min o fracción', fn($s) => (int)$s['remolque_aeronave']];
         $asistencia  = ['Asistencia en tierra, Remolque, Planta 28Vx40 Min', fn($s) => self::uno(self::tipo($s, 'Tránsito'))];
-        $sillaDos    = ['Silla de Ruedas (tienen derecho a dos)', fn($s) => (int)$s['sillas_ruedas']];
+        $sillaDos    = ['Silla de Ruedas (tienen derecho a tres)', fn($s) => (int)$s['sillas_ruedas']];
 
         $secciones = [
             ['titulo' => 'Satena Villavicencio', 'bases' => ['VVC'], 'conceptos' => [

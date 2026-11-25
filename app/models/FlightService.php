@@ -679,6 +679,13 @@ class FlightService extends Model
         return true;
     }
 
+    /** Guardar (o quitar, con null) el nombre del archivo PNG de la firma */
+    public function setFirma(int $id, ?string $firmaPath): bool
+    {
+        $this->db->query("UPDATE flight_services SET firma_path = ? WHERE id = ?", [$firmaPath, $id]);
+        return true;
+    }
+
     /** Quitar el archivo PDF adjunto (deja las columnas en NULL) */
     public function clearArchivo(int $id): bool
     {

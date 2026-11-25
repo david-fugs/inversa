@@ -119,6 +119,9 @@ $router->post('/flight-services/edit/{id}',   'FlightServicesController', 'updat
 $router->get('/flight-services/delete/{id}',  'FlightServicesController', 'delete');
 $router->post('/flight-services/upload-file/{id}', 'FlightServicesController', 'uploadFile');
 $router->post('/flight-services/anfitrion/{id}', 'FlightServicesController', 'saveAnfitrion');
+$router->post('/flight-services/firma/{id}',      'FlightServicesController', 'saveFirma');
+$router->get('/flight-services/firma/{id}',       'FlightServicesController', 'firma');
+$router->get('/flight-services/firma-delete/{id}', 'FlightServicesController', 'deleteFirma');
 $router->get('/flight-services/delete-file/{id}',  'FlightServicesController', 'deleteFile');
 $router->get('/flight-services/file/{id}',         'FlightServicesController', 'downloadFile');
 
