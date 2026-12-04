@@ -25,9 +25,13 @@
             </div>
             <div class="modal-footer">
                 <a href="#" class="btn btn-outline-primary" id="vldPdf"><i class="bi bi-file-earmark-pdf-fill"></i> Descargar PDF Combinado</a>
+                <?php if (Session::get('user_rol') !== 'Consulta Pagos'): ?>
                 <button type="button" class="btn btn-outline-primary" id="vldPagosEsp"><i class="bi bi-ui-checks"></i> Descargar con pagos específicos</button>
+                <?php endif; ?>
                 <a href="#" class="btn btn-outline-success" id="vldExcel"><i class="bi bi-file-earmark-excel-fill"></i> Exportar a Excel</a>
+                <?php if (Session::get('user_rol') !== 'Consulta Pagos'): ?>
                 <a href="#" class="btn btn-success" id="vldCerrar" data-confirm="¿Cerrar este lote? Ya no podrá agregar más pagos."><i class="bi bi-lock-fill"></i> Cerrar Lote</a>
+                <?php endif; ?>
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button>
             </div>
         </div>
@@ -64,14 +68,18 @@
                 pdf.dataset.combinar = data.comprobantes;
                 pdf.style.display = hayPagos ? '' : 'none';
                 var esp = document.getElementById('vldPagosEsp');
-                esp.dataset.pagosEspecificos = data.lote.id;
-                esp.style.display = hayPagos ? '' : 'none';
+                if (esp) {
+                    esp.dataset.pagosEspecificos = data.lote.id;
+                    esp.style.display = hayPagos ? '' : 'none';
+                }
                 var excel = document.getElementById('vldExcel');
                 excel.href = data.exportar;
                 excel.style.display = hayPagos ? '' : 'none';
                 var cerrar = document.getElementById('vldCerrar');
-                cerrar.href = BASE_URL + '/pagos/lotes/' + data.lote.id + '/cerrar';
-                cerrar.style.display = hayPagos && data.lote.estado === 'abierto' ? '' : 'none';
+                if (cerrar) {
+                    cerrar.href = BASE_URL + '/pagos/lotes/' + data.lote.id + '/cerrar';
+                    cerrar.style.display = hayPagos && data.lote.estado === 'abierto' ? '' : 'none';
+                }
 
                 var body = document.getElementById('vldBody');
                 body.innerHTML = '';

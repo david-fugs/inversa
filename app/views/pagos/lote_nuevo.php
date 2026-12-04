@@ -1,3 +1,4 @@
+<?php $esOperador = Session::get('user_rol') === 'Operador Pagos'; // no agrega, edita ni elimina pagos aquí ?>
 <style>
     .pago-row[draggable="true"] { cursor: grab; }
     .pago-row.dragging { opacity: .4; }
@@ -81,7 +82,7 @@
                 <p class="text-muted px-3 mb-2" style="font-size:13px;">
                     <i class="bi bi-arrows-move"></i> Arrastre un pago <strong>aprobado</strong> con el mouse y suéltelo sobre un lote para asignarlo. Los pagos pendientes o rechazados (con candado) no se pueden mover.
                 </p>
-                <p class="text-center text-muted px-3 mb-0" id="filaVacia" <?= empty($pagosSinLote) && empty($pagosAsignados) ? '' : 'style="display:none"' ?>>No hay pagos pendientes de asignar. Agregue uno con el formulario.</p>
+                <p class="text-center text-muted px-3 mb-0" id="filaVacia" <?= empty($pagosSinLote) && empty($pagosAsignados) ? '' : 'style="display:none"' ?>>No hay pagos pendientes de asignar. <?= $esOperador ? '' : ' Agregue uno con el formulario.' ?></p>
                 <div class="pagos-grid" id="tbodySinLote">
                     <?php foreach ($pagosSinLote as $p): ?>
                         <?php $aprobado = ($p['estado_revision'] ?? 'aprobado') === 'aprobado'; ?>
@@ -109,10 +110,12 @@
                                 <?php endforeach; ?>
                             </div>
                             <div class="pago-card-acciones">
+                                <?php if (!$esOperador): ?>
                                 <?php if ($aprobado): ?>
                                     <a href="<?= BASE_URL ?>/pagos/pagos/edit/<?= $p['id'] ?>" class="btn btn-outline-primary btn-sm" title="Editar"><i class="bi bi-pencil-fill"></i> Editar</a>
                                 <?php endif; ?>
                                 <a href="<?= BASE_URL ?>/pagos/pagos/delete/<?= $p['id'] ?>" class="btn btn-danger btn-sm" title="Eliminar" data-confirm="¿Eliminar este pago?"><i class="bi bi-trash-fill"></i> Eliminar</a>
+                                <?php endif; ?>
                             </div>
                         </div>
                     <?php endforeach; ?>
@@ -226,9 +229,11 @@
 </div>
 
 <?php
-$formAction = BASE_URL . '/pagos/lotes/nuevo/pagos';
-$comprobanteObligatorio = false;
-include __DIR__ . '/_pago_form.php';
+if (!$esOperador) {
+    $formAction = BASE_URL . '/pagos/lotes/nuevo/pagos';
+    $comprobanteObligatorio = false;
+    include __DIR__ . '/_pago_form.php';
+}
 ?>
 
 <!-- Modal Crear Lote -->

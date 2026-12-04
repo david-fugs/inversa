@@ -124,7 +124,7 @@ class PagosController extends Controller {
 
     /** Pantalla del Revisor Pagos: pagos de los creadores, por pestaña (estado o archivados), paginados. */
     public function revision(): void {
-        if (!$this->esRevisor()) {
+        if (!$this->esRevisor() && $this->rol() !== 'Consulta Pagos') {
             $this->redirectWith($this->inicioPath(), 'error', 'No tiene permiso para esta acción.');
             return;
         }
@@ -143,6 +143,7 @@ class PagosController extends Controller {
             'breadcrumbs'  => ['Revisión de Pagos' => null],
             'pagos'        => $this->pagoModel->getParaRevision($estado, $archivados, self::POR_PAGINA, $offset),
             'tab'          => $tab,
+            'soloConsulta' => !$this->esRevisor(),
             'resumen'      => $this->pagoModel->resumenRevision(),
             'pagina'       => $pagina,
             'totalPaginas' => $totalPaginas,
@@ -173,10 +174,10 @@ class PagosController extends Controller {
         exit;
     }
 
-    /** Aprueba o rechaza un pago (solo Revisor Pagos). */
+    /** Aprueba, rechaza o devuelve a pendiente un pago (solo Revisor Pagos). */
     public function revisar(string $id): void {
         if (!$this->esRevisor()) {
-            $this->redirectWith($this->inicioPath(), 'error', 'Solo el revisor puede aprobar o rechazar pagos.');
+            $this->redirectWith($this->inicioPath(), 'error', 'Solo el revisor puede revisar pagos.');
             return;
         }
         $pago = $this->pagoModel->findById((int)$id);
@@ -191,7 +192,7 @@ class PagosController extends Controller {
 
         $accion = $_POST['accion'] ?? '';
         $motivo = trim((string)($_POST['motivo'] ?? ''));
-        if (!in_array($accion, ['aprobar', 'rechazar'], true)) {
+        if (!in_array($accion, ['aprobar', 'rechazar', 'devolver'], true)) {
             $this->redirectWith('pagos/revision', 'error', 'Acción no válida.');
             return;
         }
@@ -200,9 +201,24 @@ class PagosController extends Controller {
             return;
         }
 
-        $this->pagoModel->setRevision((int)$pago['id'], $accion === 'aprobar' ? 'aprobado' : 'rechazado',
-            (int)Session::get('user_id'), mb_substr($motivo, 0, 255));
-        $this->redirectWith('pagos/revision', 'success', $accion === 'aprobar' ? 'Pago aprobado.' : 'Pago rechazado.');
+        if ($accion === 'devolver') {
+            if ($pago['estado_revision'] !== 'aprobado') {
+                $this->redirectWith('pagos/revision', 'error', 'Solo se pueden devolver a pendiente los pagos aprobados.');
+                return;
+            }
+            if ($motivo === '') {
+                $this->redirectWith('pagos/revision', 'error', 'Indique la observación de la devolución.');
+                return;
+            }
+        }
+
+        [$estado, $mensaje] = [
+            'aprobar'  => ['aprobado',  'Pago aprobado.'],
+            'rechazar' => ['rechazado', 'Pago rechazado.'],
+            'devolver' => ['pendiente', 'Pago devuelto a pendiente.'],
+        ][$accion];
+        $this->pagoModel->setRevision((int)$pago['id'], $estado, (int)Session::get('user_id'), mb_substr($motivo, 0, 255));
+        $this->redirectWith('pagos/revision', 'success', $mensaje);
     }
 
     public function nuevoLoteForm(): void {
@@ -235,6 +251,7 @@ class PagosController extends Controller {
             'tiposProducto' => $this->tipoProductoModel->getAll(),
             'errors'        => $errors,
             'old'           => $old,
+            'bloquearDatosProveedor' => $this->datosProveedorBloqueados(),
         ], 'pagos');
     }
 
@@ -266,6 +283,7 @@ class PagosController extends Controller {
             'tiposProducto' => $this->tipoProductoModel->getAll(),
             'errors'        => $errors,
             'old'           => $old,
+            'bloquearDatosProveedor' => $this->datosProveedorBloqueados(),
         ], 'pagos');
     }
 
@@ -375,7 +393,14 @@ class PagosController extends Controller {
         if ($this->esRevisor()) {
             $this->soloGestion();
         }
+        if ($this->rol() === 'Operador Pagos') {
+            $this->redirectWith('pagos/lotes/nuevo', 'error', 'No tiene permiso para agregar pagos.');
+            return;
+        }
         $data   = $this->datosPago();
+        if ($this->datosProveedorBloqueados()) {
+            $data = $this->aplicarDatosProveedor($data);
+        }
         $errors = $this->validarPago($data);
 
         $archivos = $this->archivosSubidos();
@@ -404,6 +429,20 @@ class PagosController extends Controller {
         $this->redirectWith('pagos/lotes/nuevo', 'success', $this->esCreador()
             ? 'Pago registrado. Quedó pendiente de revisión.'
             : 'Pago agregado. Arrástrelo a un lote para asignarlo.');
+    }
+
+    /** Creador Pagos y Admin Pagos no pueden cambiar los datos bancarios del proveedor. */
+    private function datosProveedorBloqueados(): bool {
+        return $this->esCreador() || $this->rol() === 'Admin Pagos';
+    }
+
+    /** Reemplaza banco, tipo y número de producto por los registrados en el proveedor. */
+    private function aplicarDatosProveedor(array $data): array {
+        $proveedor = $this->proveedorModel->findById($data['proveedor_id']);
+        foreach (['banco_id', 'tipo_producto_id', 'numero_producto'] as $campo) {
+            $data[$campo] = $proveedor ? $proveedor[$campo] : '';
+        }
+        return $data;
     }
 
     private function datosPago(): array {
@@ -472,6 +511,7 @@ class PagosController extends Controller {
             'tiposProducto' => $this->tipoProductoModel->getAll(),
             'errors'        => [],
             'old'           => [],
+            'bloquearDatosProveedor' => $this->datosProveedorBloqueados(),
         ], 'pagos');
     }
 
@@ -497,6 +537,9 @@ class PagosController extends Controller {
             'fecha_pago'          => $this->input('fecha_pago', ''),
             'valor'               => $this->input('valor', ''),
         ];
+        if ($this->datosProveedorBloqueados()) {
+            $data = $this->aplicarDatosProveedor($data);
+        }
 
         $errors = $this->validarPago($data);
 
@@ -525,6 +568,7 @@ class PagosController extends Controller {
                 'tiposProducto' => $this->tipoProductoModel->getAll(),
                 'errors'        => $errors,
                 'old'           => $data,
+                'bloquearDatosProveedor' => $this->datosProveedorBloqueados(),
             ], 'pagos');
             return;
         }
@@ -605,12 +649,15 @@ class PagosController extends Controller {
         }
         $volverUrl = $lote ? BASE_URL . '/pagos/lotes/' . $lote['id'] : BASE_URL . '/pagos/lotes/nuevo';
 
+        $bloqueado = $this->datosProveedorBloqueados();
+
         $this->view('pagos/pago_editar', [
             'pageTitle'     => $lote ? 'Editar Pago - Lote ' . $lote['consecutivo'] : 'Editar Pago',
             'breadcrumbs'   => ['Pagos' => BASE_URL . '/pagos', ($lote ? 'Lote ' . $lote['consecutivo'] : 'Nuevo Lote') => $volverUrl, 'Editar Pago' => null],
             'lote'          => $lote,
             'volverUrl'     => $volverUrl,
-            'pago'          => $pago,
+            'pago'          => $bloqueado ? $this->aplicarDatosProveedor($pago) : $pago,
+            'bloquearDatosProveedor' => $bloqueado,
             'proveedores'   => $this->proveedorModel->getAll(),
             'bancos'        => $this->bancoModel->getAll(),
             'tiposProducto' => $this->tipoProductoModel->getAll(),
@@ -648,6 +695,9 @@ class PagosController extends Controller {
             'fecha_pago'          => $this->input('fecha_pago', ''),
             'valor'               => $this->input('valor', ''),
         ];
+        if ($this->datosProveedorBloqueados()) {
+            $data = $this->aplicarDatosProveedor($data);
+        }
 
         $errors = $this->validarPago($data);
 
@@ -677,6 +727,7 @@ class PagosController extends Controller {
                 'bancos'        => $this->bancoModel->getAll(),
                 'tiposProducto' => $this->tipoProductoModel->getAll(),
                 'errors'        => $errors,
+                'bloquearDatosProveedor' => $this->datosProveedorBloqueados(),
             ], 'pagos');
             return;
         }
@@ -824,6 +875,22 @@ class PagosController extends Controller {
         // ?pagos=1,2,3 → solo esos pagos (y los egresos/legalizaciones asociados a ellos).
         $pagoIds = isset($_GET['pagos']) ? array_values(array_filter(array_map('intval', explode(',', (string)$_GET['pagos'])))) : null;
         $this->json($this->comprobantesJson([$lote], 'lote_' . $lote['consecutivo'] . ($pagoIds !== null ? '_pagos' : ''), $pagoIds));
+    }
+
+    /** Comprobantes de un solo pago, para unirlos en un PDF (pdf-combinar.js). */
+    public function comprobantesPago(string $id): void {
+        $pago = $this->pagoModel->findById((int)$id);
+        if (!$pago || ($this->esCreador() && !$this->esPropio($pago))) {
+            $this->json(['ok' => false, 'error' => 'Pago no encontrado.'], 404);
+        }
+        $this->json([
+            'ok'           => true,
+            'archivo'      => 'pago_' . (int)$pago['id'] . '.pdf',
+            'comprobantes' => array_map(fn($c) => [
+                'url'    => BASE_URL . '/pagos/comprobantes/' . $c['id'] . '/file',
+                'nombre' => $c['archivo_original'],
+            ], $pago['comprobantes']),
+        ]);
     }
 
     public function comprobantesNuevo(): void {

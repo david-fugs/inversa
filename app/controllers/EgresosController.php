@@ -21,6 +21,49 @@ class EgresosController extends Controller {
         $this->loteModel = new LotePago();
     }
 
+    private function esSoloLectura(): bool {
+        return in_array(Session::get('user_rol'), ['Revisor Pagos', 'Consulta Pagos'], true);
+    }
+
+    /** Revisor Pagos y Consulta Pagos solo consultan: bloquea las acciones que crean o modifican documentos. */
+    private function sinSoloLectura(bool $json = false): void {
+        if (!$this->esSoloLectura()) return;
+        if ($json) {
+            $this->json(['ok' => false, 'error' => 'No tiene permiso para esta acción.'], 403);
+        }
+        $this->redirectWith('pagos/egresos', 'error', 'No tiene permiso para esta acción.');
+        exit;
+    }
+
+    /** Un egreso legalizado o anulado (y lo que cuelga de él) no admite cambios. */
+    private function sinCerrado(int $docId, bool $json = false): void {
+        if (!$this->docModel->estaCerrado($docId)) return;
+        $mensaje = 'Este comprobante de egreso está legalizado o anulado y no admite cambios.';
+        if ($json) {
+            $this->json(['ok' => false, 'error' => $mensaje], 422);
+        }
+        $this->redirectWith('pagos/egresos', 'error', $mensaje);
+        exit;
+    }
+
+    /** Marca un comprobante de egreso como legalizado o anulado. */
+    public function cambiarEstado(string $id): void {
+        $this->sinSoloLectura();
+        $this->sinCerrado((int)$id);
+        $estado = (string)($_POST['estado'] ?? '');
+        $observacion = mb_substr(trim((string)($_POST['observacion'] ?? '')), 0, 255);
+        if (!in_array($estado, ['legalizado', 'anulado'], true) || !$this->docModel->esComprobanteEgreso((int)$id)) {
+            $this->redirectWith('pagos/egresos', 'error', 'Acción no válida.');
+            return;
+        }
+        if ($estado === 'anulado' && $observacion === '') {
+            $this->redirectWith('pagos/egresos', 'error', 'Indique la observación de la anulación.');
+            return;
+        }
+        $this->docModel->setEstado((int)$id, $estado, $observacion !== '' ? $observacion : null, (int)Session::get('user_id'));
+        $this->redirectWith('pagos/egresos', 'success', $estado === 'anulado' ? 'Comprobante anulado.' : 'Comprobante legalizado.');
+    }
+
     // ───────────────────────────── Listado ─────────────────────────────
 
     public function index(): void {
@@ -30,13 +73,32 @@ class EgresosController extends Controller {
         $archivados = ($_GET['tab'] ?? '') === 'archivados';
         if ($archivados) $tipo = null;
 
-        [$pagina, $totalPaginas, $offset] = $this->paginar($this->docModel->count($tipo, $q, $archivados), self::POR_PAGINA);
+        $estado = $_GET['estado'] ?? '';
+        $estado = !$archivados && in_array($estado, ['pendiente', 'legalizado'], true) ? $estado : '';
+        if ($estado !== '') $tipo = null;
+        $fecha = fn(string $k) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET[$k] ?? '')) ? $_GET[$k] : '';
+        $filtros = [
+            'desde'  => $fecha('desde'),
+            'hasta'  => $fecha('hasta'),
+            'lote'   => (int)($_GET['lote'] ?? 0),
+            'banco'  => (int)($_GET['banco'] ?? 0),
+            'pago'   => trim((string)($_GET['pago'] ?? '')),
+            'estado' => $estado,
+        ];
+
+        [$pagina, $totalPaginas, $offset] = $this->paginar($this->docModel->count($tipo, $q, $archivados, $filtros), self::POR_PAGINA);
 
         $this->view('egresos/index', [
             'pageTitle'    => 'Egresos / Legalizaciones',
             'breadcrumbs'  => ['Egresos / Legalizaciones' => null],
-            'documentos'   => $this->docModel->paginate(self::POR_PAGINA, $offset, $tipo, $q, $archivados),
+            'documentos'   => $this->docModel->paginate(self::POR_PAGINA, $offset, $tipo, $q, $archivados, $filtros),
+            'filtros'      => $filtros,
+            'lotes'        => $this->loteModel->getAll(),
+            'bancos'       => (new Banco())->getAll(),
+            'pendientes'   => $this->docModel->countEstado('pendiente'),
+            'legalizados'  => $this->docModel->countEstado('legalizado'),
             'archivados'   => $archivados,
+            'soloLectura'  => $this->esSoloLectura(),
             'busqueda'     => $q,
             'tipoFiltro'   => $tipo,
             'sinLote'      => $this->docModel->countSinLote(),
@@ -48,10 +110,12 @@ class EgresosController extends Controller {
     // ───────────────────────────── Crear / editar ──────────────────────
 
     public function createForm(): void {
+        $this->sinSoloLectura();
         $this->renderForm(null, [], ['tipo' => '', 'fecha' => date('Y-m-d'), 'lote_ids' => [], 'pago_ids' => [], 'egreso_id' => 0]);
     }
 
     public function store(): void {
+        $this->sinSoloLectura();
         $data   = $this->datos();
         $errors = $this->validar($data);
 
@@ -75,6 +139,8 @@ class EgresosController extends Controller {
     }
 
     public function editForm(string $id): void {
+        $this->sinSoloLectura();
+        $this->sinCerrado((int)$id);
         $doc = $this->docModel->findById((int)$id);
         if (!$doc) {
             $this->redirectWith('pagos/egresos', 'error', 'Documento no encontrado.');
@@ -90,6 +156,8 @@ class EgresosController extends Controller {
     }
 
     public function update(string $id): void {
+        $this->sinSoloLectura();
+        $this->sinCerrado((int)$id);
         $doc = $this->docModel->findById((int)$id);
         if (!$doc) {
             $this->redirectWith('pagos/egresos', 'error', 'Documento no encontrado.');
@@ -115,6 +183,8 @@ class EgresosController extends Controller {
     }
 
     public function delete(string $id): void {
+        $this->sinSoloLectura();
+        $this->sinCerrado((int)$id);
         $doc = $this->docModel->findById((int)$id);
         if (!$doc) {
             $this->redirectWith('pagos/egresos', 'error', 'Documento no encontrado.');
@@ -131,11 +201,13 @@ class EgresosController extends Controller {
     }
 
     public function deleteArchivo(string $id): void {
+        $this->sinSoloLectura();
         $archivo = $this->docModel->findArchivo((int)$id);
         if (!$archivo) {
             $this->redirectWith('pagos/egresos', 'error', 'El archivo no existe.');
             return;
         }
+        $this->sinCerrado((int)$archivo['documento_id']);
         $ruta = EGRESOS_PATH . '/' . $archivo['archivo'];
         if (is_file($ruta)) @unlink($ruta);
         $this->docModel->deleteArchivo((int)$archivo['id']);
@@ -159,12 +231,15 @@ class EgresosController extends Controller {
 
     /** Guarda el orden de los archivos de egresos para el PDF combinado. */
     public function guardarOrdenArchivos(): void {
+        $this->sinSoloLectura(true);
         $this->docModel->guardarOrdenArchivos((array)($_POST['ids'] ?? []));
         $this->json(['ok' => true]);
     }
 
     /** Legalizaciones asociables a un comprobante de egreso (libres o ya suyas). */
     public function legalizacionesEgreso(string $id): void {
+        $this->sinSoloLectura(true);
+        $this->sinCerrado((int)$id, true);
         if (!$this->docModel->esComprobanteEgreso((int)$id)) {
             $this->json(['ok' => false, 'error' => 'Comprobante de egreso no encontrado.'], 404);
         }
@@ -180,6 +255,8 @@ class EgresosController extends Controller {
 
     /** Sube una legalización de anticipo (uno o varios PDF) ya asociada a este comprobante de egreso. */
     public function subirLegalizacionEgreso(string $id): void {
+        $this->sinSoloLectura(true);
+        $this->sinCerrado((int)$id, true);
         if (!$this->docModel->esComprobanteEgreso((int)$id)) {
             $this->json(['ok' => false, 'error' => 'Comprobante de egreso no encontrado.'], 404);
         }
@@ -206,6 +283,8 @@ class EgresosController extends Controller {
     }
 
     public function guardarLegalizacionesEgreso(string $id): void {
+        $this->sinSoloLectura(true);
+        $this->sinCerrado((int)$id, true);
         if (!$this->docModel->esComprobanteEgreso((int)$id)) {
             $this->json(['ok' => false, 'error' => 'Comprobante de egreso no encontrado.'], 404);
         }
@@ -236,10 +315,12 @@ class EgresosController extends Controller {
 
     /** Documentos asociados a los lotes creados en /pagos/lotes/nuevo. */
     public function documentosNuevo(): void {
+        $this->sinSoloLectura(true);
         $this->json($this->documentosJson($this->loteModel->getPorIds((array)Session::get('lotes_nuevo_ids', []))));
     }
 
     public function documentosLote(string $id): void {
+        $this->sinSoloLectura(true);
         $lote = $this->loteModel->findById((int)$id);
         if (!$lote) {
             $this->json(['ok' => false, 'error' => 'Lote no encontrado.'], 404);
@@ -249,6 +330,7 @@ class EgresosController extends Controller {
 
     /** Sube un documento (uno o varios PDF) asociado directamente a un lote. */
     public function subirALote(string $id): void {
+        $this->sinSoloLectura(true);
         $lote = $this->loteModel->findById((int)$id);
         if (!$lote) {
             $this->json(['ok' => false, 'error' => 'Lote no encontrado.'], 404);
@@ -265,6 +347,7 @@ class EgresosController extends Controller {
         $egresoId = null;
         if (EgresoDocumento::esHijo($tipo)) {
             $egresoId = (int)($_POST['egreso_id'] ?? 0);
+            $this->sinCerrado($egresoId, true);
             $delLote  = array_column(array_filter($this->docModel->getByLote((int)$lote['id']), fn($d) => $d['tipo'] === 'comprobante_egreso'), 'id');
             if (!in_array($egresoId, array_map('intval', $delLote), true)) {
                 $this->json(['ok' => false, 'error' => 'Seleccione el comprobante de egreso al que pertenece la legalización.'], 422);
@@ -318,7 +401,7 @@ class EgresosController extends Controller {
                 'egresos'     => array_values(array_map(fn($d) => [
                     'id'    => (int)$d['id'],
                     'label' => '#' . $d['id'] . ' · ' . date('d/m/Y', strtotime($d['fecha'])) . ($d['archivos'] ? ' · ' . $d['archivos'][0]['archivo_original'] : ''),
-                ], array_filter($this->docModel->getByLote((int)$lote['id']), fn($d) => $d['tipo'] === 'comprobante_egreso'))),
+                ], array_filter($this->docModel->getByLote((int)$lote['id']), fn($d) => $d['tipo'] === 'comprobante_egreso' && $d['estado'] === 'pendiente'))),
                 'pagos'       => array_map(fn($p) => [
                     'id'    => (int)$p['id'],
                     'label' => $p['proveedor_nombre'] . ' · ' . $p['numero_producto'] . ' · $' . number_format((float)$p['valor'], 2),
@@ -363,6 +446,9 @@ class EgresosController extends Controller {
         if (EgresoDocumento::esHijo($data['tipo'] ?? '')
             && (!$data['egreso_id'] || $data['egreso_id'] === $selfId || !$this->docModel->esComprobanteEgreso($data['egreso_id']))) {
             $errors['egreso_id'] = 'Seleccione el comprobante de egreso al que pertenece la legalización.';
+        }
+        if (EgresoDocumento::esHijo($data['tipo'] ?? '') && $this->docModel->estaCerrado($data['egreso_id'])) {
+            $errors['egreso_id'] = 'Ese comprobante de egreso está legalizado o anulado.';
         }
         if (!isset(EgresoDocumento::TIPOS[$data['tipo']])) {
             $errors['tipo'] = 'Seleccione el tipo de documento.';

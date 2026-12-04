@@ -215,8 +215,10 @@ $router->post('/pagos/egresos/{id}/legalizaciones/subir', 'EgresosController', '
 $router->get('/pagos/egresos/{id}/comprobantes', 'EgresosController', 'comprobantesEgreso');
 $router->get('/pagos/egresos/{id}/edit',      'EgresosController', 'editForm');
 $router->post('/pagos/egresos/{id}/edit',     'EgresosController', 'update');
+$router->post('/pagos/egresos/{id}/estado',   'EgresosController', 'cambiarEstado');
 $router->get('/pagos/egresos/{id}/delete',    'EgresosController', 'delete');
 $router->get('/pagos/revision',               'PagosController', 'revision');
+$router->get('/pagos/pagos/{id}/comprobantes', 'PagosController', 'comprobantesPago');
 $router->post('/pagos/pagos/{id}/revisar',  'PagosController', 'revisar');
 $router->post('/pagos/pagos/{id}/archivar', 'PagosController', 'archivar');
 $router->get('/pagos/lotes/nuevo',            'PagosController', 'nuevoLoteForm');

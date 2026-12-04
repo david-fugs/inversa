@@ -210,7 +210,7 @@ class Pago extends Model {
                     archivado_creador = IF(? = 'aprobado', 1, 0),
                     archivado_revisor = IF(? = 'aprobado', 1, 0)
              WHERE id = ? AND lote_pago_id IS NULL",
-            [$estado, $revisorId, $estado === 'rechazado' ? $motivo : null, $estado, $estado, $id]
+            [$estado, $revisorId, $estado !== 'aprobado' ? $motivo : null, $estado, $estado, $id]
         );
         return $stmt->rowCount() > 0;
     }

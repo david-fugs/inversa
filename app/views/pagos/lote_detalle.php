@@ -1,4 +1,8 @@
-<?php $totalValor = array_sum(array_column($pagos, 'valor')); ?>
+<?php
+$totalValor = array_sum(array_column($pagos, 'valor'));
+$soloConsulta = Session::get('user_rol') === 'Consulta Pagos';
+$editable = $lote['estado'] === 'abierto' && !$soloConsulta;
+?>
 
 <style>
     .lote-drop {
@@ -59,16 +63,18 @@
             <i class="bi bi-file-earmark-excel-fill"></i> Exportar a Excel
         </a>
     <?php endif; ?>
-    <?php if ($lote['estado'] === 'abierto'): ?>
+    <?php if ($editable): ?>
         <a href="<?= BASE_URL ?>/pagos/lotes/<?= $lote['id'] ?>/cerrar" class="btn btn-success"
            data-confirm="¿Cerrar el lote '<?= htmlspecialchars($lote['consecutivo']) ?>'? Ya no podrá agregar más pagos.">
             <i class="bi bi-lock-fill"></i> Cerrar Lote
         </a>
     <?php endif; ?>
+    <?php if (!$soloConsulta): ?>
     <a href="<?= BASE_URL ?>/pagos/lotes/<?= $lote['id'] ?>/delete" class="btn btn-danger"
        data-confirm="¿Eliminar el lote '<?= htmlspecialchars($lote['consecutivo']) ?>' con todos sus pagos y comprobantes? Esta acción no se puede deshacer.">
         <i class="bi bi-trash-fill"></i> Eliminar Lote
     </a>
+    <?php endif; ?>
 </div>
 
 <div class="row">
@@ -105,7 +111,7 @@
                                    class="pago-card-archivo" title="Ver <?= htmlspecialchars($c['archivo_original']) ?>">
                                     <i class="bi bi-file-earmark-pdf-fill"></i> <?= htmlspecialchars($c['archivo_original']) ?>
                                 </a>
-                                <?php if ($lote['estado'] === 'abierto'): ?>
+                                <?php if ($editable): ?>
                                     <a href="<?= BASE_URL ?>/pagos/comprobantes/<?= $c['id'] ?>/delete"
                                        class="btn btn-icon btn-danger btn-sm" title="Eliminar <?= htmlspecialchars($c['archivo_original']) ?>"
                                        data-confirm="¿Eliminar el comprobante '<?= htmlspecialchars($c['archivo_original'], ENT_QUOTES) ?>'?">
@@ -115,7 +121,7 @@
                             </div>
                         <?php endforeach; ?>
                     </div>
-                    <?php if ($lote['estado'] === 'abierto'): ?>
+                    <?php if ($editable): ?>
                     <div class="pago-card-acciones">
                         <a href="<?= BASE_URL ?>/pagos/pagos/edit/<?= $p['id'] ?>" class="btn btn-outline-primary btn-sm" title="Editar">
                             <i class="bi bi-pencil-fill"></i> Editar
@@ -187,6 +193,7 @@
                     <?php foreach ($d['pagos'] as $p): ?>
                         <span class="badge bg-secondary"><?= htmlspecialchars($p['proveedor_nombre'] . ' · ' . $p['numero_producto']) ?></span>
                     <?php endforeach; ?>
+                    <?php if (!$soloConsulta): ?>
                     <a href="<?= BASE_URL ?>/pagos/egresos/<?= $d['id'] ?>/edit" class="btn btn-icon btn-outline-secondary btn-sm" title="Editar documento">
                         <i class="bi bi-pencil-fill"></i>
                     </a>
@@ -194,23 +201,28 @@
                        data-confirm="¿Eliminar este documento y sus archivos? <?= $d['tipo'] === 'comprobante_egreso' && !empty($d['legalizaciones']) ? 'Sus legalizaciones quedarán sin egreso asociado. ' : '' ?>Esta acción no se puede deshacer.">
                         <i class="bi bi-trash-fill"></i>
                     </a>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
+            <?php if (!$soloConsulta): ?>
             <button type="button" class="btn btn-outline-primary btn-sm mt-1"
                     data-docs-abrir="<?= BASE_URL ?>/pagos/lotes/<?= $lote['id'] ?>/comprobantes">
                 <i class="bi bi-upload"></i> <?= empty($documentos) ? 'Subir documento' : 'Agregar documento' ?>
             </button>
+            <?php endif; ?>
         </div>
     </div>
 </div>
 </div>
 
-<?php if ($lote['estado'] === 'abierto'):
+<?php if ($editable):
     $formAction = BASE_URL . '/pagos/lotes/' . $lote['id'] . '/pagos';
     include __DIR__ . '/_pago_form.php';
 endif; ?>
 
 <script>document.body.dataset.recargarDocs = '1';</script>
-<?php require __DIR__ . '/_modal_documentos_pdf.php'; ?>
-<?php require __DIR__ . '/_modal_pagos_especificos.php'; ?>
+<?php if (!$soloConsulta) {
+    require __DIR__ . '/_modal_documentos_pdf.php';
+    require __DIR__ . '/_modal_pagos_especificos.php';
+} ?>
 <?php require __DIR__ . '/_modal_ver_lote.php'; ?>

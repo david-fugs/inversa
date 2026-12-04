@@ -7,8 +7,31 @@
 abstract class Controller {
     protected Database $db;
 
+    /** Rutas (GET) que puede abrir el rol "Consulta Pagos"; todo lo demás queda bloqueado. */
+    private const RUTAS_CONSULTA = [
+        '/', '/auth/login', '/auth/logout', '/pagos', '/pagos/login', '/pagos/logout', '/proveedores',
+        '/pagos/revision', '/pagos/lotes/\d+(/(combinado|exportar|comprobantes|modal))?',
+        '/pagos/comprobantes/\d+/file', '/pagos/pagos/\d+/comprobantes',
+        '/pagos/egresos', '/pagos/egresos/\d+/comprobantes', '/pagos/egresos/archivos/\d+/file',
+    ];
+
     public function __construct() {
         $this->db = Database::getInstance();
+        $this->restringirConsulta();
+    }
+
+    private function restringirConsulta(): void {
+        if (Session::get('user_rol') !== 'Consulta Pagos') return;
+        $ruta = (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        if (BASE_URL !== '' && str_starts_with($ruta, BASE_URL)) $ruta = substr($ruta, strlen(BASE_URL));
+        $ruta = '/' . trim($ruta, '/');
+        $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        $esLogin = $ruta === '/auth/login' || $ruta === '/pagos/login';
+        if (($metodo === 'GET' || $esLogin) && preg_match('#^(' . implode('|', self::RUTAS_CONSULTA) . ')$#', $ruta)) return;
+        if ($metodo !== 'GET') {
+            $this->json(['ok' => false, 'error' => 'Su usuario es solo de consulta.'], 403);
+        }
+        $this->redirectWith('pagos', 'error', 'Su usuario es solo de consulta.');
     }
 
     /**

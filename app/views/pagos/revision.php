@@ -80,12 +80,18 @@ $urlActual = BASE_URL . '/pagos/revision?estado=' . $tab . '&page=' . $pagina;
                                         <i class="bi bi-file-earmark-pdf-fill"></i>
                                     </a>
                                 <?php endforeach; ?>
+                                <?php if (!empty($p['comprobantes'])): ?>
+                                    <a href="#" data-combinar="<?= BASE_URL ?>/pagos/pagos/<?= (int)$p['id'] ?>/comprobantes"
+                                       class="btn btn-primary btn-sm" title="Unir y descargar todos los comprobantes en un PDF">
+                                        <i class="bi bi-download"></i> PDF unido
+                                    </a>
+                                <?php endif; ?>
                             </td>
                             <td><?php require __DIR__ . '/_estado_revision.php'; ?></td>
                             <td class="text-center" style="white-space:nowrap;">
                                 <?php if ($p['lote_pago_id'] !== null): ?>
                                     <span class="badge bg-secondary">En lote <?= htmlspecialchars($p['lote_consecutivo']) ?></span>
-                                <?php else: ?>
+                                <?php elseif (!$soloConsulta): ?>
                                     <?php if ($p['estado_revision'] !== 'aprobado'): ?>
                                     <form method="POST" action="<?= BASE_URL ?>/pagos/pagos/<?= $p['id'] ?>/revisar" class="d-inline">
                                         <input type="hidden" name="accion" value="aprobar">
@@ -94,6 +100,12 @@ $urlActual = BASE_URL . '/pagos/revision?estado=' . $tab . '&page=' . $pagina;
                                         </button>
                                     </form>
                                     <?php endif; ?>
+                                    <?php if ($p['estado_revision'] === 'aprobado'): ?>
+                                    <button type="button" class="btn btn-warning btn-sm btn-devolver"
+                                            data-pago-id="<?= (int)$p['id'] ?>" title="Devolver a pendiente">
+                                        <i class="bi bi-arrow-counterclockwise"></i> A pendiente
+                                    </button>
+                                    <?php endif; ?>
                                     <?php if ($p['estado_revision'] !== 'rechazado'): ?>
                                     <button type="button" class="btn btn-danger btn-sm btn-rechazar"
                                             data-pago-id="<?= (int)$p['id'] ?>" title="Rechazar">
@@ -101,7 +113,7 @@ $urlActual = BASE_URL . '/pagos/revision?estado=' . $tab . '&page=' . $pagina;
                                     </button>
                                     <?php endif; ?>
                                 <?php endif; ?>
-                                <?php if ($tab !== 'archivados'): ?>
+                                <?php if ($tab !== 'archivados' && !$soloConsulta): ?>
                                 <form method="POST" action="<?= BASE_URL ?>/pagos/pagos/<?= $p['id'] ?>/archivar" class="d-inline">
                                     <input type="hidden" name="valor" value="1">
                                     <input type="hidden" name="volver" value="<?= htmlspecialchars($urlActual) ?>">
@@ -144,6 +156,27 @@ $urlActual = BASE_URL . '/pagos/revision?estado=' . $tab . '&page=' . $pagina;
         </form>
     </div>
 </div>
+<!-- Modal Devolver a pendiente -->
+<div class="modal fade" id="modalDevolver" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content" id="formDevolver">
+            <input type="hidden" name="accion" value="devolver">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-arrow-counterclockwise"></i> Devolver a pendiente</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <label for="observacionDevolver" class="form-label">Observación <span class="required-mark">*</span></label>
+                <textarea class="form-control" id="observacionDevolver" name="motivo" rows="3" maxlength="255" required></textarea>
+                <small class="text-muted">El pago queda pendiente y vuelve a la lista del creador con esta observación.</small>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-warning">Devolver</button>
+            </div>
+        </form>
+    </div>
+</div>
 <script>
 window.addEventListener('load', function () {
     var modal = new bootstrap.Modal(document.getElementById('modalRechazar'));
@@ -152,6 +185,14 @@ window.addEventListener('load', function () {
             document.getElementById('formRechazar').action = BASE_URL + '/pagos/pagos/' + btn.dataset.pagoId + '/revisar';
             document.getElementById('motivoRechazo').value = '';
             modal.show();
+        });
+    });
+    var modalDevolver = new bootstrap.Modal(document.getElementById('modalDevolver'));
+    document.querySelectorAll('.btn-devolver').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('formDevolver').action = BASE_URL + '/pagos/pagos/' + btn.dataset.pagoId + '/revisar';
+            document.getElementById('observacionDevolver').value = '';
+            modalDevolver.show();
         });
     });
 });

@@ -1,8 +1,10 @@
+<?php if (Session::get('user_rol') !== 'Consulta Pagos'): ?>
 <div class="page-actions">
     <a href="<?= BASE_URL ?>/pagos/lotes/nuevo?nuevo=1" class="btn btn-primary">
         <i class="bi bi-plus-lg"></i> Nuevo Lote de Pago
     </a>
 </div>
+<?php endif; ?>
 
 <div class="card">
     <div class="card-header">
@@ -43,11 +45,13 @@
                                    class="btn btn-icon btn-outline-primary btn-sm" title="Ver detalle">
                                     <i class="bi bi-eye-fill"></i>
                                 </a>
+                                <?php if (Session::get('user_rol') !== 'Consulta Pagos'): ?>
                                 <a href="<?= BASE_URL ?>/pagos/lotes/<?= $l['id'] ?>/delete"
                                    class="btn btn-icon btn-danger btn-sm" title="Eliminar lote"
                                    data-confirm="¿Eliminar el lote '<?= htmlspecialchars($l['consecutivo']) ?>' con todos sus pagos y comprobantes? Esta acción no se puede deshacer.">
                                     <i class="bi bi-trash-fill"></i>
                                 </a>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

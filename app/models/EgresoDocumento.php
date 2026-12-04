@@ -76,7 +76,7 @@ class EgresoDocumento extends Model {
             "SELECT d.id, d.fecha,
                     (SELECT a.archivo_original FROM egresos_archivos a WHERE a.documento_id = d.id ORDER BY a.orden, a.id LIMIT 1) AS archivo
              FROM egresos_documentos d
-             WHERE d.tipo = 'comprobante_egreso' AND d.id <> ?
+             WHERE d.tipo = 'comprobante_egreso' AND d.estado = 'pendiente' AND d.id <> ?
              ORDER BY d.fecha DESC, d.id DESC",
             [(int)$excluirId]
         );
@@ -129,6 +129,35 @@ class EgresoDocumento extends Model {
     /** ¿Existe un comprobante de egreso con ese id? */
     public function esComprobanteEgreso(int $id): bool {
         return (bool)$this->db->fetchOne("SELECT id FROM egresos_documentos WHERE id = ? AND tipo = 'comprobante_egreso'", [$id]);
+    }
+
+    /** ¿El documento, o el egreso del que cuelga, está legalizado o anulado (solo consulta)? */
+    public function estaCerrado(int $id): bool {
+        return (bool)$this->db->fetchOne(
+            "SELECT 1 AS x FROM egresos_documentos d
+             LEFT JOIN egresos_documentos p ON p.id = d.egreso_id
+             WHERE d.id = ? AND (d.estado IN ('legalizado','anulado') OR p.estado IN ('legalizado','anulado'))",
+            [$id]
+        );
+    }
+
+    /** Cambia el estado de un comprobante de egreso; solo se puede desde pendiente. */
+    public function setEstado(int $id, string $estado, ?string $observacion, int $userId): bool {
+        $stmt = $this->db->query(
+            "UPDATE egresos_documentos SET estado = ?, observacion = ?, estado_por = ?, estado_at = NOW()
+             WHERE id = ? AND tipo = 'comprobante_egreso' AND estado = 'pendiente'",
+            [$estado, $observacion, $userId, $id]
+        );
+        return $stmt->rowCount() > 0;
+    }
+
+    /** Cantidad de comprobantes de egreso en un estado. */
+    public function countEstado(string $estado): int {
+        $row = $this->db->fetchOne(
+            "SELECT COUNT(*) AS n FROM egresos_documentos WHERE tipo = 'comprobante_egreso' AND estado = ?",
+            [$estado]
+        );
+        return (int)($row['n'] ?? 0);
     }
 
     /** Ids de pago de un comprobante de egreso y de sus legalizaciones. */
@@ -247,9 +276,50 @@ class EgresoDocumento extends Model {
     }
 
     /** Filtro del listado: "Todos" muestra los documentos sin egreso padre (las legalizaciones van anidadas bajo su egreso). */
-    private function filtroListado(?string $tipo, string $q = '', bool $archivados = false): array {
+    private function filtroListado(?string $tipo, string $q = '', bool $archivados = false, array $filtros = []): array {
         [$where, $params] = $tipo ? ['WHERE d.tipo = ?', [$tipo]] : ["WHERE d.egreso_id IS NULL AND d.tipo <> 'comprobante_pago'", []];
-        $where .= ($archivados ? ' AND ' : ' AND NOT ') . $this->condicionArchivado();
+        if (!empty($filtros['estado'])) {
+            // Las pestañas por estado incluyen también los egresos archivados.
+            $where .= " AND d.tipo = 'comprobante_egreso' AND d.estado = ?";
+            $params[] = $filtros['estado'];
+        } else {
+            $where .= ($archivados ? ' AND ' : ' AND NOT ') . $this->condicionArchivado();
+        }
+        if (!empty($filtros['desde'])) {
+            $where .= ' AND d.fecha >= ?';
+            $params[] = $filtros['desde'];
+        }
+        if (!empty($filtros['hasta'])) {
+            $where .= ' AND d.fecha <= ?';
+            $params[] = $filtros['hasta'];
+        }
+        if (!empty($filtros['lote'])) {
+            $where .= ' AND EXISTS (SELECT 1 FROM egresos_lotes fl WHERE fl.documento_id = d.id AND fl.lote_pago_id = ?)';
+            $params[] = (int)$filtros['lote'];
+        }
+
+        // Banco y pago se buscan en los pagos asociados al documento; si no tiene, en los de sus lotes.
+        $condPago = [];
+        $paramsPago = [];
+        if (!empty($filtros['banco'])) {
+            $condPago[] = 'p.banco_id = ?';
+            $paramsPago[] = (int)$filtros['banco'];
+        }
+        if (!empty($filtros['pago'])) {
+            $texto = '%' . addcslashes($filtros['pago'], '%_\\') . '%';
+            $condPago[] = '(pv.nombre LIKE ? OR pv.numero_identificacion LIKE ? OR p.numero_producto LIKE ?)';
+            array_push($paramsPago, $texto, $texto, $texto);
+        }
+        if ($condPago) {
+            $cond = implode(' AND ', $condPago);
+            $where .= " AND EXISTS (SELECT 1 FROM pagos p JOIN proveedores pv ON pv.id = p.proveedor_id
+                          WHERE {$cond} AND (
+                              EXISTS (SELECT 1 FROM egresos_pagos ep WHERE ep.documento_id = d.id AND ep.pago_id = p.id)
+                              OR (NOT EXISTS (SELECT 1 FROM egresos_pagos ep2 WHERE ep2.documento_id = d.id)
+                                  AND EXISTS (SELECT 1 FROM egresos_lotes el WHERE el.documento_id = d.id AND el.lote_pago_id = p.lote_pago_id))
+                          ))";
+            $params = array_merge($params, $paramsPago);
+        }
         if ($q !== '') {
             // Por nombre de archivo: del propio documento o de sus legalizaciones (un egreso aparece si alguna legalización coincide).
             $like = '%' . addcslashes($q, '%_\\') . '%';
@@ -262,8 +332,8 @@ class EgresoDocumento extends Model {
     }
 
     /** Cantidad de filas principales del listado (sin contar las legalizaciones anidadas). */
-    public function count(?string $tipo = null, string $q = '', bool $archivados = false): int {
-        [$where, $params] = $this->filtroListado($tipo, $q, $archivados);
+    public function count(?string $tipo = null, string $q = '', bool $archivados = false, array $filtros = []): int {
+        [$where, $params] = $this->filtroListado($tipo, $q, $archivados, $filtros);
         $row = $this->db->fetchOne("SELECT COUNT(*) AS n FROM egresos_documentos d {$where}", $params);
         return (int)($row['n'] ?? 0);
     }
@@ -277,8 +347,8 @@ class EgresoDocumento extends Model {
     }
 
     /** Listado paginado con sus lotes y archivos. */
-    public function paginate(int $limit, int $offset, ?string $tipo = null, string $q = '', bool $archivados = false): array {
-        [$where, $params] = $this->filtroListado($tipo, $q, $archivados);
+    public function paginate(int $limit, int $offset, ?string $tipo = null, string $q = '', bool $archivados = false, array $filtros = []): array {
+        [$where, $params] = $this->filtroListado($tipo, $q, $archivados, $filtros);
         $docs = $this->db->fetchAll(
             "SELECT d.*, u.nombre_completo AS registrado_por
              FROM egresos_documentos d

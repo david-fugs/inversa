@@ -1,3 +1,8 @@
+<?php
+// Banco, tipo y número de producto vienen del proveedor y no se pueden editar.
+$bloqueado = !empty($bloquearDatosProveedor);
+$attrSelect = $bloqueado ? 'tabindex="-1" aria-readonly="true" style="pointer-events:none; background-color:#e9ecef;"' : '';
+?>
 <div class="page-actions">
     <a href="<?= $volverUrl ?>" class="btn btn-light">
         <i class="bi bi-arrow-left"></i> <?= $lote ? 'Volver al Lote' : 'Volver' ?>
@@ -45,7 +50,7 @@
             <div class="row">
                 <div class="col-md-6 mb-3">
                     <label for="banco_id" class="form-label">Banco <span class="required-mark">*</span></label>
-                    <select class="form-select <?= isset($errors['banco_id']) ? 'is-invalid' : '' ?>" id="banco_id" name="banco_id">
+                    <select class="form-select <?= isset($errors['banco_id']) ? 'is-invalid' : '' ?>" id="banco_id" name="banco_id" <?= $attrSelect ?>>
                         <option value="">-- Banco --</option>
                         <?php foreach ($bancos as $b): ?>
                             <option value="<?= $b['id'] ?>" <?= (int)$pago['banco_id'] === (int)$b['id'] ? 'selected' : '' ?>>
@@ -59,7 +64,7 @@
                 </div>
                 <div class="col-md-6 mb-3">
                     <label for="tipo_producto_id" class="form-label">Tipo de Producto <span class="required-mark">*</span></label>
-                    <select class="form-select <?= isset($errors['tipo_producto_id']) ? 'is-invalid' : '' ?>" id="tipo_producto_id" name="tipo_producto_id">
+                    <select class="form-select <?= isset($errors['tipo_producto_id']) ? 'is-invalid' : '' ?>" id="tipo_producto_id" name="tipo_producto_id" <?= $attrSelect ?>>
                         <option value="">-- Tipo de Producto --</option>
                         <?php foreach ($tiposProducto as $tp): ?>
                             <option value="<?= $tp['id'] ?>" <?= (int)$pago['tipo_producto_id'] === (int)$tp['id'] ? 'selected' : '' ?>>
@@ -78,7 +83,7 @@
                     Número de Producto o Servicio <span class="required-mark">*</span>
                 </label>
                 <input type="text" class="form-control <?= isset($errors['numero_producto']) ? 'is-invalid' : '' ?>"
-                    id="numero_producto" name="numero_producto"
+                    id="numero_producto" name="numero_producto" <?= $bloqueado ? 'readonly style="background-color:#e9ecef;"' : '' ?>
                     value="<?= htmlspecialchars($pago['numero_producto']) ?>">
                 <?php if (isset($errors['numero_producto'])): ?>
                     <div class="invalid-feedback"><?= $errors['numero_producto'] ?></div>
@@ -160,7 +165,12 @@ document.addEventListener('DOMContentLoaded', function () {
     var numeroProductoInput = document.getElementById('numero_producto');
 
     function onProveedorChange() {
-        if (!proveedorSelect.value) return;
+        if (!proveedorSelect.value) {
+            <?php if ($bloqueado): ?>
+            bancoSelect.value = tipoProductoSelect.value = numeroProductoInput.value = '';
+            <?php endif; ?>
+            return;
+        }
         fetch(BASE_URL + '/proveedores/info/' + proveedorSelect.value)
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (data) {

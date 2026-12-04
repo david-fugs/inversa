@@ -16,7 +16,7 @@ class UsersController extends Controller {
     }
 
     /** Roles del módulo de Pagos: los únicos que puede gestionar el Admin Pagos. */
-    private const ROLES_PAGOS = ['Admin Pagos', 'Operador Pagos', 'Creador Pagos', 'Revisor Pagos'];
+    private const ROLES_PAGOS = ['Admin Pagos', 'Operador Pagos', 'Creador Pagos', 'Revisor Pagos', 'Consulta Pagos'];
 
     private function esAdminPagos(): bool {
         return Session::get('user_rol') === 'Admin Pagos';

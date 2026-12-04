@@ -1,19 +1,31 @@
 <?php
-/** Listado de Egresos / Legalizaciones. Requiere: $documentos, $tipoFiltro, $sinLote, $pagina, $totalPaginas, $archivados. */
+/** Listado de Egresos / Legalizaciones. Requiere: $documentos, $tipoFiltro, $sinLote, $pagina, $totalPaginas, $archivados, $soloLectura,
+ *  $filtros, $lotes, $bancos, $pendientes, $legalizados. */
 $tipos = EgresoDocumento::TIPOS;
+$estadoFiltro = $filtros['estado'];
+$estados = ['pendiente' => ['Pendiente', 'bg-warning text-dark'], 'legalizado' => ['Legalizado', 'bg-success'], 'anulado' => ['Anulado', 'bg-danger']];
+// Búsqueda activa (se conserva al cambiar de pestaña o de página).
+$busquedaParams = array_filter(['q' => $busqueda, 'desde' => $filtros['desde'], 'hasta' => $filtros['hasta'],
+    'lote' => $filtros['lote'], 'banco' => $filtros['banco'], 'pago' => $filtros['pago']]);
+$pestana = array_filter(['tab' => $archivados ? 'archivados' : '', 'tipo' => $tipoFiltro, 'estado' => $estadoFiltro]);
+$url = fn(array $p) => BASE_URL . '/pagos/egresos' . ($p ? '?' . http_build_query($p) : '');
+$idsCerrados = [];
 ?>
 <style>
 /* Columnas Lotes / Pagos: una línea por etiqueta, con "..." y el nombre completo al pasar el mouse. */
 .cell-trunc { max-width: 190px; }
+.file-name { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .trunc-badge { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; margin-bottom: 2px; }
 </style>
+<?php if (!$soloLectura): ?>
 <div class="page-actions">
     <a href="<?= BASE_URL ?>/pagos/egresos/nuevo" class="btn btn-primary">
         <i class="bi bi-plus-lg"></i> Nuevo Documento
     </a>
 </div>
+<?php endif; ?>
 
-<?php if ($sinLote > 0): ?>
+<?php if ($sinLote > 0 && !$soloLectura): ?>
     <div class="alert alert-warning">
         <i class="bi bi-exclamation-triangle-fill"></i>
         Hay <strong><?= (int)$sinLote ?></strong> documento<?= $sinLote === 1 ? '' : 's' ?> sin lote asociado.
@@ -22,22 +34,55 @@ $tipos = EgresoDocumento::TIPOS;
 <?php endif; ?>
 
 <ul class="nav nav-pills mb-3">
-    <li class="nav-item"><a class="nav-link <?= $tipoFiltro === null && !$archivados ? 'active' : '' ?>" href="<?= BASE_URL ?>/pagos/egresos">Todos</a></li>
+    <li class="nav-item"><a class="nav-link <?= $tipoFiltro === null && !$archivados && $estadoFiltro === '' ? 'active' : '' ?>" href="<?= htmlspecialchars($url($busquedaParams)) ?>">Todos</a></li>
+    <li class="nav-item"><a class="nav-link <?= $estadoFiltro === 'pendiente' ? 'active' : '' ?>" href="<?= htmlspecialchars($url(['estado' => 'pendiente'] + $busquedaParams)) ?>">Egreso pendiente <span class="badge bg-warning text-dark"><?= (int)$pendientes ?></span></a></li>
+    <li class="nav-item"><a class="nav-link <?= $estadoFiltro === 'legalizado' ? 'active' : '' ?>" href="<?= htmlspecialchars($url(['estado' => 'legalizado'] + $busquedaParams)) ?>">Comprobante legalizado <span class="badge bg-success"><?= (int)$legalizados ?></span></a></li>
     <?php foreach ($tipos as $k => $label): if ($k === 'comprobante_pago') continue; ?>
-        <li class="nav-item"><a class="nav-link <?= $tipoFiltro === $k ? 'active' : '' ?>" href="<?= BASE_URL ?>/pagos/egresos?tipo=<?= $k ?>"><?= $label ?></a></li>
+        <li class="nav-item"><a class="nav-link <?= $tipoFiltro === $k ? 'active' : '' ?>" href="<?= htmlspecialchars($url(['tipo' => $k] + $busquedaParams)) ?>"><?= $label ?></a></li>
     <?php endforeach; ?>
-    <li class="nav-item"><a class="nav-link <?= $archivados ? 'active' : '' ?>" href="<?= BASE_URL ?>/pagos/egresos?tab=archivados"><i class="bi bi-archive-fill"></i> Archivados</a></li>
+    <li class="nav-item"><a class="nav-link <?= $archivados ? 'active' : '' ?>" href="<?= htmlspecialchars($url(['tab' => 'archivados'] + $busquedaParams)) ?>"><i class="bi bi-archive-fill"></i> Archivados</a></li>
 </ul>
 
-<form method="GET" action="<?= BASE_URL ?>/pagos/egresos" class="d-flex flex-wrap gap-2 mb-3" style="max-width:560px;">
-    <?php if ($tipoFiltro): ?><input type="hidden" name="tipo" value="<?= htmlspecialchars($tipoFiltro) ?>"><?php endif; ?>
-    <?php if ($archivados): ?><input type="hidden" name="tab" value="archivados"><?php endif; ?>
-    <input type="search" name="q" value="<?= htmlspecialchars($busqueda ?? '') ?>" class="form-control" style="flex:1;min-width:200px;"
-           placeholder="Buscar por nombre de archivo...">
-    <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> Buscar</button>
-    <?php if (($busqueda ?? '') !== ''): ?>
-        <a href="<?= BASE_URL ?>/pagos/egresos<?= $archivados ? '?tab=archivados' : ($tipoFiltro ? '?tipo=' . $tipoFiltro : '') ?>" class="btn btn-light">Limpiar</a>
-    <?php endif; ?>
+<form method="GET" action="<?= BASE_URL ?>/pagos/egresos" class="row g-2 align-items-end mb-3">
+    <?php foreach ($pestana as $k => $val): ?><input type="hidden" name="<?= $k ?>" value="<?= htmlspecialchars($val) ?>"><?php endforeach; ?>
+    <div class="col-6 col-md-2">
+        <label class="form-label small mb-1" for="fDesde">Desde</label>
+        <input type="date" class="form-control" id="fDesde" name="desde" value="<?= htmlspecialchars($filtros['desde']) ?>">
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label small mb-1" for="fHasta">Hasta</label>
+        <input type="date" class="form-control" id="fHasta" name="hasta" value="<?= htmlspecialchars($filtros['hasta']) ?>">
+    </div>
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="fLote">Lote</label>
+        <select class="form-select select2" id="fLote" name="lote">
+            <option value="">Todos</option>
+            <?php foreach ($lotes as $l): ?>
+                <option value="<?= (int)$l['id'] ?>" <?= $filtros['lote'] === (int)$l['id'] ? 'selected' : '' ?>><?= htmlspecialchars($l['consecutivo']) ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="fBanco">Banco del pago</label>
+        <select class="form-select select2" id="fBanco" name="banco">
+            <option value="">Todos</option>
+            <?php foreach ($bancos as $b): ?>
+                <option value="<?= (int)$b['id'] ?>" <?= $filtros['banco'] === (int)$b['id'] ? 'selected' : '' ?>><?= htmlspecialchars($b['nombre']) ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="fPago">Pago</label>
+        <input type="search" class="form-control" id="fPago" name="pago" value="<?= htmlspecialchars($filtros['pago']) ?>" placeholder="Proveedor, NIT o producto">
+    </div>
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="fArchivo">Archivo</label>
+        <input type="search" class="form-control" id="fArchivo" name="q" value="<?= htmlspecialchars($busqueda) ?>" placeholder="Nombre de archivo">
+    </div>
+    <div class="col-12 d-flex gap-2">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> Buscar</button>
+        <?php if ($busquedaParams): ?><a href="<?= htmlspecialchars($url($pestana)) ?>" class="btn btn-light">Limpiar</a><?php endif; ?>
+    </div>
 </form>
 
 <div class="card">
@@ -55,7 +100,7 @@ $tipos = EgresoDocumento::TIPOS;
                 </thead>
                 <tbody>
                     <?php if (empty($documentos)): ?>
-                        <tr><td colspan="8" class="text-center text-muted"><?= ($busqueda ?? '') !== '' ? 'No hay documentos con archivos que coincidan con la búsqueda.' : ($archivados ? 'No hay documentos archivados.' : 'Aún no hay documentos registrados.') ?></td></tr>
+                        <tr><td colspan="8" class="text-center text-muted"><?= $busquedaParams ? 'No hay documentos que coincidan con la búsqueda.' : ($archivados ? 'No hay documentos archivados.' : 'Aún no hay documentos registrados.') ?></td></tr>
                     <?php endif; ?>
                     <?php
                     // Cada egreso va seguido de sus legalizaciones (nivel 1).
@@ -66,6 +111,13 @@ $tipos = EgresoDocumento::TIPOS;
                     }
                     ?>
                     <?php foreach ($filas as [$d, $nivel]): ?>
+                        <?php
+                        $estadoDoc = $d['tipo'] === 'comprobante_egreso' ? $d['estado'] : null;
+                        if (in_array($estadoDoc, ['legalizado', 'anulado'], true)) $idsCerrados[] = (int)$d['id'];
+                        $cerrado = in_array($estadoDoc, ['legalizado', 'anulado'], true) || in_array((int)($d['egreso_id'] ?? 0), $idsCerrados, true);
+                        // En las pestañas por tipo el egreso padre no está en la lista.
+                        if (!$cerrado && !empty($d['egreso_id']) && !$nivel) $cerrado = (new EgresoDocumento())->estaCerrado((int)$d['id']);
+                        ?>
                         <tr <?= $nivel ? 'style="background:#f4f8fd;"' : 'style="border-top:2px solid #cfd8e3;"' ?>>
                             <td <?= $nivel ? 'style="border-left:4px solid #0d6efd;"' : '' ?>><?= (int)$d['id'] ?></td>
                             <td <?= $nivel ? 'style="padding-left:28px;"' : '' ?>>
@@ -73,6 +125,12 @@ $tipos = EgresoDocumento::TIPOS;
                                 <span class="badge <?= $d['tipo'] === 'comprobante_egreso' ? 'bg-primary' : ($d['tipo'] === 'comprobante_pago' ? 'bg-success' : 'bg-info text-dark') ?>">
                                     <?= htmlspecialchars($tipos[$d['tipo']] ?? $d['tipo']) ?>
                                 </span>
+                                <?php if ($estadoDoc): ?>
+                                    <span class="badge <?= $estados[$estadoDoc][1] ?>"><?= $estados[$estadoDoc][0] ?></span>
+                                    <?php if (!empty($d['observacion'])): ?>
+                                        <small class="d-block text-muted">Observación: <?= htmlspecialchars($d['observacion']) ?></small>
+                                    <?php endif; ?>
+                                <?php endif; ?>
                                 <?php if (EgresoDocumento::esHijo($d['tipo'])): ?>
                                     <?php if ($d['egreso_id']): ?>
                                         <?php if (!$nivel): ?><small class="d-block text-muted">Egreso #<?= (int)$d['egreso_id'] ?></small><?php endif; ?>
@@ -91,6 +149,10 @@ $tipos = EgresoDocumento::TIPOS;
                                     </span>
                                 <?php else: ?>
                                     <?php foreach ($d['lotes'] as $l): ?>
+                                        <?php if (Session::get('user_rol') === 'Revisor Pagos'): // sin acceso a los lotes ?>
+                                            <span class="badge bg-success trunc-badge" title="<?= htmlspecialchars($l['consecutivo']) ?>"><?= htmlspecialchars($l['consecutivo']) ?></span>
+                                            <?php continue; ?>
+                                        <?php endif; ?>
                                         <a href="<?= BASE_URL ?>/pagos/lotes/<?= (int)$l['id'] ?>" class="badge bg-success text-decoration-none trunc-badge" title="<?= htmlspecialchars($l['consecutivo']) ?>">
                                             <?= htmlspecialchars($l['consecutivo']) ?>
                                         </a>
@@ -110,23 +172,40 @@ $tipos = EgresoDocumento::TIPOS;
                             <td>
                                 <?php foreach ($d['archivos'] as $a): ?>
                                     <div>
-                                        <a href="<?= BASE_URL ?>/pagos/egresos/archivos/<?= $a['id'] ?>/file" target="_blank" title="Ver <?= htmlspecialchars($a['archivo_original']) ?>">
-                                            <i class="bi bi-file-earmark-pdf-fill"></i> <?= htmlspecialchars($a['archivo_original']) ?>
+                                        <a href="<?= BASE_URL ?>/pagos/egresos/archivos/<?= $a['id'] ?>/file" target="_blank" title="<?= htmlspecialchars($a['archivo_original']) ?>">
+                                            <i class="bi bi-file-earmark-pdf-fill"></i> <span class="file-name"><?= htmlspecialchars($a['archivo_original']) ?></span>
                                         </a>
+                                        <?php if ($soloLectura || $cerrado): ?>
+                                            <a href="<?= BASE_URL ?>/pagos/egresos/archivos/<?= $a['id'] ?>/file" download="<?= htmlspecialchars($a['archivo_original']) ?>"
+                                               class="ms-1" title="Descargar"><i class="bi bi-download"></i></a>
+                                        <?php endif; ?>
                                     </div>
                                 <?php endforeach; ?>
                             </td>
                             <td><?= htmlspecialchars($d['registrado_por']) ?></td>
                             <td class="text-center" style="white-space:nowrap;">
                                 <?php if ($d['tipo'] === 'comprobante_egreso'): ?>
+                                    <?php if (!$soloLectura && !$cerrado): ?>
                                     <button type="button" class="btn btn-icon btn-outline-secondary btn-sm" data-asociar-legalizaciones="<?= (int)$d['id'] ?>"
                                             title="Asociar legalizaciones de anticipo">
                                         <i class="bi bi-link-45deg"></i>
                                     </button>
+                                    <?php endif; ?>
                                     <a href="#" data-combinar="<?= BASE_URL ?>/pagos/egresos/<?= $d['id'] ?>/comprobantes" class="btn btn-icon btn-outline-primary btn-sm"
                                        title="Descargar PDF combinado (egreso, legalizaciones y comprobantes de sus pagos)">
                                         <i class="bi bi-file-earmark-pdf-fill"></i>
                                     </a>
+                                <?php endif; ?>
+                                <?php if (!$soloLectura && !$cerrado): ?>
+                                <?php if ($estadoDoc === 'pendiente'): ?>
+                                    <button type="button" class="btn btn-success btn-sm btn-estado" data-id="<?= (int)$d['id'] ?>" data-estado="legalizado">
+                                        <i class="bi bi-check2-circle"></i> A legalizado
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($estadoDoc): ?>
+                                    <button type="button" class="btn btn-outline-danger btn-sm btn-estado" data-id="<?= (int)$d['id'] ?>" data-estado="anulado">
+                                        <i class="bi bi-slash-circle"></i> Anular
+                                    </button>
                                 <?php endif; ?>
                                 <a href="<?= BASE_URL ?>/pagos/egresos/<?= $d['id'] ?>/edit" class="btn btn-icon btn-outline-primary btn-sm" title="Editar">
                                     <i class="bi bi-pencil-fill"></i>
@@ -135,6 +214,7 @@ $tipos = EgresoDocumento::TIPOS;
                                    data-confirm="¿Eliminar este documento y sus archivos? Esta acción no se puede deshacer.">
                                     <i class="bi bi-trash-fill"></i>
                                 </a>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -142,12 +222,48 @@ $tipos = EgresoDocumento::TIPOS;
             </table>
         </div>
         <?php
-        $qTipo = ($archivados ? '&tab=archivados' : '') . ($tipoFiltro ? '&tipo=' . $tipoFiltro : '') . (($busqueda ?? '') !== '' ? '&q=' . urlencode($busqueda) : '');
-        $paginaUrl = fn(int $n) => BASE_URL . '/pagos/egresos?page=' . $n . $qTipo;
+        $paginaUrl = fn(int $n) => $url(['page' => $n] + $pestana + $busquedaParams);
         require APP_PATH . '/views/pagos/_paginacion.php';
         ?>
     </div>
 </div>
+
+<div class="modal fade" id="modalEstado" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content" id="formEstado">
+            <input type="hidden" name="estado" id="estadoValor">
+            <div class="modal-header">
+                <h5 class="modal-title" id="estadoTitulo"></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <label for="estadoObs" class="form-label">Observación</label>
+                <textarea class="form-control" id="estadoObs" name="observacion" rows="3" maxlength="255"></textarea>
+                <small class="text-muted" id="estadoAyuda"></small>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Confirmar</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.btn-estado');
+    if (!btn) return;
+    var anular = btn.dataset.estado === 'anulado';
+    document.getElementById('formEstado').action = BASE_URL + '/pagos/egresos/' + btn.dataset.id + '/estado';
+    document.getElementById('estadoValor').value = btn.dataset.estado;
+    document.getElementById('estadoTitulo').textContent = (anular ? 'Anular' : 'Legalizar') + ' egreso #' + btn.dataset.id;
+    document.getElementById('estadoObs').value = '';
+    document.getElementById('estadoObs').required = anular;
+    document.getElementById('estadoAyuda').textContent = anular
+        ? 'Obligatoria. Un comprobante anulado no se puede editar ni recibir más documentos, y no se puede revertir.'
+        : 'Opcional. Un comprobante legalizado queda solo para consulta y descarga, y no se puede revertir.';
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEstado')).show();
+});
+</script>
 
 <div class="modal fade" id="modalLegalizaciones" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">

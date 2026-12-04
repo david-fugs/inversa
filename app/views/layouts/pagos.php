@@ -72,6 +72,15 @@
         </div>
         <?php endif; ?>
 
+        <?php if ($rolPagos === 'Consulta Pagos'): ?>
+        <div class="nav-item">
+            <a href="<?= BASE_URL ?>/pagos/revision" class="nav-link">
+                <i class="bi bi-clipboard-check-fill"></i>
+                <span>Revisión de Pagos</span>
+            </a>
+        </div>
+        <?php endif; ?>
+
         <div class="nav-item">
             <a href="<?= BASE_URL ?>/pagos/egresos" class="nav-link">
                 <i class="bi bi-receipt-cutoff"></i>
