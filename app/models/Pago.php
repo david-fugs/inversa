@@ -207,9 +207,10 @@ class Pago extends Model {
     public function setRevision(int $id, string $estado, int $revisorId, ?string $motivo): bool {
         $stmt = $this->db->query(
             "UPDATE pagos SET estado_revision = ?, revisado_por = ?, revisado_at = NOW(), motivo_rechazo = ?,
-                    archivado_creador = IF(? = 'rechazado', 0, archivado_creador)
+                    archivado_creador = IF(? = 'aprobado', 1, 0),
+                    archivado_revisor = IF(? = 'aprobado', 1, 0)
              WHERE id = ? AND lote_pago_id IS NULL",
-            [$estado, $revisorId, $estado === 'rechazado' ? $motivo : null, $estado, $id]
+            [$estado, $revisorId, $estado === 'rechazado' ? $motivo : null, $estado, $estado, $id]
         );
         return $stmt->rowCount() > 0;
     }
@@ -217,7 +218,7 @@ class Pago extends Model {
     /** Devuelve un pago a revisión (tras ser editado por su creador). */
     public function resetRevision(int $id): void {
         $this->db->query(
-            "UPDATE pagos SET estado_revision = 'pendiente', revisado_por = NULL, revisado_at = NULL, motivo_rechazo = NULL, archivado_revisor = 0
+            "UPDATE pagos SET estado_revision = 'pendiente', revisado_por = NULL, revisado_at = NULL, motivo_rechazo = NULL, archivado_revisor = 0, archivado_creador = 0
              WHERE id = ? AND lote_pago_id IS NULL",
             [$id]
         );

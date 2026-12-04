@@ -233,9 +233,23 @@ class EgresoDocumento extends Model {
         return (int)($row['n'] ?? 0);
     }
 
+    /**
+     * Condición SQL: el documento "d" está archivado. Lo está cuando su egreso y
+     * legalizaciones tienen pagos y todos ellos están aprobados y archivados.
+     */
+    private function condicionArchivado(): string {
+        $familia = "FROM egresos_pagos fp
+                    JOIN egresos_documentos f ON f.id = fp.documento_id
+                    JOIN pagos pa ON pa.id = fp.pago_id
+                    WHERE COALESCE(f.egreso_id, f.id) = COALESCE(d.egreso_id, d.id)";
+        return "(EXISTS (SELECT 1 {$familia})
+                 AND NOT EXISTS (SELECT 1 {$familia} AND (pa.estado_revision <> 'aprobado' OR pa.archivado_revisor = 0)))";
+    }
+
     /** Filtro del listado: "Todos" muestra los documentos sin egreso padre (las legalizaciones van anidadas bajo su egreso). */
-    private function filtroListado(?string $tipo, string $q = ''): array {
+    private function filtroListado(?string $tipo, string $q = '', bool $archivados = false): array {
         [$where, $params] = $tipo ? ['WHERE d.tipo = ?', [$tipo]] : ["WHERE d.egreso_id IS NULL AND d.tipo <> 'comprobante_pago'", []];
+        $where .= ($archivados ? ' AND ' : ' AND NOT ') . $this->condicionArchivado();
         if ($q !== '') {
             // Por nombre de archivo: del propio documento o de sus legalizaciones (un egreso aparece si alguna legalización coincide).
             $like = '%' . addcslashes($q, '%_\\') . '%';
@@ -248,8 +262,8 @@ class EgresoDocumento extends Model {
     }
 
     /** Cantidad de filas principales del listado (sin contar las legalizaciones anidadas). */
-    public function count(?string $tipo = null, string $q = ''): int {
-        [$where, $params] = $this->filtroListado($tipo, $q);
+    public function count(?string $tipo = null, string $q = '', bool $archivados = false): int {
+        [$where, $params] = $this->filtroListado($tipo, $q, $archivados);
         $row = $this->db->fetchOne("SELECT COUNT(*) AS n FROM egresos_documentos d {$where}", $params);
         return (int)($row['n'] ?? 0);
     }
@@ -263,8 +277,8 @@ class EgresoDocumento extends Model {
     }
 
     /** Listado paginado con sus lotes y archivos. */
-    public function paginate(int $limit, int $offset, ?string $tipo = null, string $q = ''): array {
-        [$where, $params] = $this->filtroListado($tipo, $q);
+    public function paginate(int $limit, int $offset, ?string $tipo = null, string $q = '', bool $archivados = false): array {
+        [$where, $params] = $this->filtroListado($tipo, $q, $archivados);
         $docs = $this->db->fetchAll(
             "SELECT d.*, u.nombre_completo AS registrado_por
              FROM egresos_documentos d

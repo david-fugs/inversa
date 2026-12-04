@@ -1,5 +1,5 @@
 <?php
-/** Listado de Egresos / Legalizaciones. Requiere: $documentos, $tipoFiltro, $sinLote, $pagina, $totalPaginas. */
+/** Listado de Egresos / Legalizaciones. Requiere: $documentos, $tipoFiltro, $sinLote, $pagina, $totalPaginas, $archivados. */
 $tipos = EgresoDocumento::TIPOS;
 ?>
 <style>
@@ -22,19 +22,21 @@ $tipos = EgresoDocumento::TIPOS;
 <?php endif; ?>
 
 <ul class="nav nav-pills mb-3">
-    <li class="nav-item"><a class="nav-link <?= $tipoFiltro === null ? 'active' : '' ?>" href="<?= BASE_URL ?>/pagos/egresos">Todos</a></li>
+    <li class="nav-item"><a class="nav-link <?= $tipoFiltro === null && !$archivados ? 'active' : '' ?>" href="<?= BASE_URL ?>/pagos/egresos">Todos</a></li>
     <?php foreach ($tipos as $k => $label): if ($k === 'comprobante_pago') continue; ?>
         <li class="nav-item"><a class="nav-link <?= $tipoFiltro === $k ? 'active' : '' ?>" href="<?= BASE_URL ?>/pagos/egresos?tipo=<?= $k ?>"><?= $label ?></a></li>
     <?php endforeach; ?>
+    <li class="nav-item"><a class="nav-link <?= $archivados ? 'active' : '' ?>" href="<?= BASE_URL ?>/pagos/egresos?tab=archivados"><i class="bi bi-archive-fill"></i> Archivados</a></li>
 </ul>
 
 <form method="GET" action="<?= BASE_URL ?>/pagos/egresos" class="d-flex flex-wrap gap-2 mb-3" style="max-width:560px;">
     <?php if ($tipoFiltro): ?><input type="hidden" name="tipo" value="<?= htmlspecialchars($tipoFiltro) ?>"><?php endif; ?>
+    <?php if ($archivados): ?><input type="hidden" name="tab" value="archivados"><?php endif; ?>
     <input type="search" name="q" value="<?= htmlspecialchars($busqueda ?? '') ?>" class="form-control" style="flex:1;min-width:200px;"
            placeholder="Buscar por nombre de archivo...">
     <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> Buscar</button>
     <?php if (($busqueda ?? '') !== ''): ?>
-        <a href="<?= BASE_URL ?>/pagos/egresos<?= $tipoFiltro ? '?tipo=' . $tipoFiltro : '' ?>" class="btn btn-light">Limpiar</a>
+        <a href="<?= BASE_URL ?>/pagos/egresos<?= $archivados ? '?tab=archivados' : ($tipoFiltro ? '?tipo=' . $tipoFiltro : '') ?>" class="btn btn-light">Limpiar</a>
     <?php endif; ?>
 </form>
 
@@ -53,7 +55,7 @@ $tipos = EgresoDocumento::TIPOS;
                 </thead>
                 <tbody>
                     <?php if (empty($documentos)): ?>
-                        <tr><td colspan="8" class="text-center text-muted"><?= ($busqueda ?? '') !== '' ? 'No hay documentos con archivos que coincidan con la búsqueda.' : 'Aún no hay documentos registrados.' ?></td></tr>
+                        <tr><td colspan="8" class="text-center text-muted"><?= ($busqueda ?? '') !== '' ? 'No hay documentos con archivos que coincidan con la búsqueda.' : ($archivados ? 'No hay documentos archivados.' : 'Aún no hay documentos registrados.') ?></td></tr>
                     <?php endif; ?>
                     <?php
                     // Cada egreso va seguido de sus legalizaciones (nivel 1).
@@ -140,7 +142,7 @@ $tipos = EgresoDocumento::TIPOS;
             </table>
         </div>
         <?php
-        $qTipo = ($tipoFiltro ? '&tipo=' . $tipoFiltro : '') . (($busqueda ?? '') !== '' ? '&q=' . urlencode($busqueda) : '');
+        $qTipo = ($archivados ? '&tab=archivados' : '') . ($tipoFiltro ? '&tipo=' . $tipoFiltro : '') . (($busqueda ?? '') !== '' ? '&q=' . urlencode($busqueda) : '');
         $paginaUrl = fn(int $n) => BASE_URL . '/pagos/egresos?page=' . $n . $qTipo;
         require APP_PATH . '/views/pagos/_paginacion.php';
         ?>

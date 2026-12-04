@@ -101,14 +101,15 @@ $urlActual = BASE_URL . '/pagos/revision?estado=' . $tab . '&page=' . $pagina;
                                     </button>
                                     <?php endif; ?>
                                 <?php endif; ?>
+                                <?php if ($tab !== 'archivados'): ?>
                                 <form method="POST" action="<?= BASE_URL ?>/pagos/pagos/<?= $p['id'] ?>/archivar" class="d-inline">
-                                    <input type="hidden" name="valor" value="<?= $tab === 'archivados' ? '0' : '1' ?>">
+                                    <input type="hidden" name="valor" value="1">
                                     <input type="hidden" name="volver" value="<?= htmlspecialchars($urlActual) ?>">
-                                    <button type="submit" class="btn btn-outline-secondary btn-sm"
-                                            title="<?= $tab === 'archivados' ? 'Restaurar a la bandeja' : 'Archivar' ?>">
-                                        <i class="bi <?= $tab === 'archivados' ? 'bi-box-arrow-up' : 'bi-archive' ?>"></i>
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm" title="Archivar">
+                                        <i class="bi bi-archive"></i>
                                     </button>
                                 </form>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

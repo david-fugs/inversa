@@ -9,7 +9,7 @@
 class EgresosController extends Controller {
 
     private const ARCHIVO_MAX_BYTES = 5 * 1024 * 1024; // 5 MB por archivo
-    private const POR_PAGINA = 20;
+    private const POR_PAGINA = 10;
 
     private EgresoDocumento $docModel;
     private LotePago $loteModel;
@@ -27,13 +27,16 @@ class EgresosController extends Controller {
         $tipo = $_GET['tipo'] ?? '';
         $tipo = (isset(EgresoDocumento::TIPOS[$tipo]) && $tipo !== 'comprobante_pago') ? $tipo : null; // los comprobantes de pago no se listan
         $q    = trim((string)($_GET['q'] ?? ''));
+        $archivados = ($_GET['tab'] ?? '') === 'archivados';
+        if ($archivados) $tipo = null;
 
-        [$pagina, $totalPaginas, $offset] = $this->paginar($this->docModel->count($tipo, $q), self::POR_PAGINA);
+        [$pagina, $totalPaginas, $offset] = $this->paginar($this->docModel->count($tipo, $q, $archivados), self::POR_PAGINA);
 
         $this->view('egresos/index', [
             'pageTitle'    => 'Egresos / Legalizaciones',
             'breadcrumbs'  => ['Egresos / Legalizaciones' => null],
-            'documentos'   => $this->docModel->paginate(self::POR_PAGINA, $offset, $tipo, $q),
+            'documentos'   => $this->docModel->paginate(self::POR_PAGINA, $offset, $tipo, $q, $archivados),
+            'archivados'   => $archivados,
             'busqueda'     => $q,
             'tipoFiltro'   => $tipo,
             'sinLote'      => $this->docModel->countSinLote(),
