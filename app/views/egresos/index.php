@@ -88,8 +88,13 @@ $idsCerrados = [];
 <div class="card">
     <div class="card-header">
         <h5><i class="bi bi-receipt-cutoff"></i> Egresos / Legalizaciones</h5>
+        <span class="badge badge-primary"><?= (int)$total ?> registros · página <?= (int)$pagina ?> de <?= (int)$totalPaginas ?></span>
     </div>
     <div class="card-body p-0">
+        <?php
+        $paginaUrl = fn(int $n) => $url(['page' => $n] + $pestana + $busquedaParams);
+        require APP_PATH . '/views/pagos/_paginacion.php';
+        ?>
         <div class="table-wrapper">
             <table class="table" style="width:100%">
                 <thead>
@@ -221,10 +226,7 @@ $idsCerrados = [];
                 </tbody>
             </table>
         </div>
-        <?php
-        $paginaUrl = fn(int $n) => $url(['page' => $n] + $pestana + $busquedaParams);
-        require APP_PATH . '/views/pagos/_paginacion.php';
-        ?>
+        <?php require APP_PATH . '/views/pagos/_paginacion.php'; ?>
     </div>
 </div>
 

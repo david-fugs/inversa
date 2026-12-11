@@ -290,8 +290,13 @@ $puedeGestionarArchivo = in_array($rolActual, ['Administrador', 'Líder SVC'], t
 </div>
 
 <!-- Anfitrión (mismo permiso que el Archivo Adjunto) -->
-<?php if ($puedeGestionarArchivo):
-    $anfSi  = !empty($service['anfitrion']);
+<?php
+    $aerolineaUp = strtoupper(trim((string)($service['airline_nombre'] ?? '')));
+    $esAvianca   = ($aerolineaUp === 'AVIANCA');
+    $esSatena    = ($aerolineaUp === 'SATENA');
+?>
+<?php if ($puedeGestionarArchivo && $esAvianca):
+    $anfSi = !empty($service['anfitrion']);
     $anfIni = !empty($service['anfitrion_inicio']) ? date('Y-m-d\TH:i', strtotime($service['anfitrion_inicio'])) : '';
     $anfFin = !empty($service['anfitrion_fin'])    ? date('Y-m-d\TH:i', strtotime($service['anfitrion_fin']))    : '';
     $anfMin = (int)($service['anfitrion_minutos'] ?? 0);
@@ -355,19 +360,35 @@ $puedeGestionarArchivo = in_array($rolActual, ['Administrador', 'Líder SVC'], t
     $puedeFirmar = in_array($rolActual, ['Administrador', 'Líder SVC'], true);
     $tieneFirma  = !empty($service['firma_path']);
 ?>
-<?php if ($puedeFirmar): ?>
+<?php if ($puedeFirmar && $esSatena): ?>
 <div class="col-md-6">
     <div class="card h-100">
         <div class="card-header"><h5><i class="bi bi-pen-fill"></i> Firma</h5></div>
         <div class="card-body">
             <?php if ($tieneFirma): ?>
             <div id="firma_actual">
+                <p class="mb-2" style="font-size:13px;">
+                    <strong>Nombre:</strong> <?= htmlspecialchars($service['firma_nombre'] ?? '') ?><br>
+                    <strong>Cédula:</strong> <?= htmlspecialchars($service['firma_cedula'] ?? '') ?>
+                </p>
                 <img src="<?= BASE_URL ?>/flight-services/firma/<?= (int)$service['id'] ?>?v=<?= md5($service['firma_path']) ?>"
                      alt="Firma" style="width:100%;max-width:360px;aspect-ratio:3/1;object-fit:contain;border:1px solid #ccc;border-radius:6px;background:#fff;">
             </div>
             <?php endif; ?>
             <?php if ($puedeFirmar): ?>
             <div id="firma_editor" <?= $tieneFirma ? 'hidden' : '' ?>>
+                <div class="row g-2 mb-2" style="max-width:480px;">
+                    <div class="col-sm-7">
+                        <label class="form-label" for="firma_nombre" style="font-size:13px;">Nombre *</label>
+                        <input type="text" id="firma_nombre" class="form-control" maxlength="150" required
+                               value="<?= htmlspecialchars($service['firma_nombre'] ?? '') ?>">
+                    </div>
+                    <div class="col-sm-5">
+                        <label class="form-label" for="firma_cedula" style="font-size:13px;">Cédula *</label>
+                        <input type="text" id="firma_cedula" class="form-control" maxlength="30" required
+                               value="<?= htmlspecialchars($service['firma_cedula'] ?? '') ?>">
+                    </div>
+                </div>
                 <p class="mb-2" style="font-size:13px;">Firme dentro del recuadro con el mouse o con el dedo.</p>
                 <canvas id="firma_canvas" width="600" height="200"
                         style="width:100%;max-width:480px;aspect-ratio:3/1;border:2px dashed #888;border-radius:6px;background:#fff;touch-action:none;cursor:crosshair;display:block;"></canvas>
@@ -446,8 +467,13 @@ $puedeGestionarArchivo = in_array($rolActual, ['Administrador', 'Líder SVC'], t
 
     document.getElementById('firma_guardar').addEventListener('click', function () {
         if (!hayTrazo) { msg.textContent = 'Dibuje la firma antes de guardar.'; msg.style.color = '#c0392b'; return; }
+        const nom = document.getElementById('firma_nombre').value.trim(),
+              ced = document.getElementById('firma_cedula').value.trim();
+        if (!nom || !ced) { msg.textContent = 'El nombre y la cédula son obligatorios.'; msg.style.color = '#c0392b'; return; }
         const btn = this; btn.disabled = true;
         const fd = new FormData();
+        fd.append('firma_nombre', nom);
+        fd.append('firma_cedula', ced);
         fd.append('firma', cv.toDataURL('image/png'));
         fetch('<?= BASE_URL ?>/flight-services/firma/<?= (int)$service['id'] ?>', { method: 'POST', body: fd })
             .then(function (r) { return r.json(); })

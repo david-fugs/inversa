@@ -682,8 +682,13 @@ class FlightServicesController extends Controller {
             $this->redirectWith('flight-services', 'error', 'No tiene permiso para registrar el anfitrión.');
             return;
         }
-        if (!$this->model->findById($serviceId)) {
+        $srv = $this->model->findFullById($serviceId);
+        if (!$srv) {
             $this->redirectWith('flight-services', 'error', 'Servicio no encontrado.');
+            return;
+        }
+        if (strtoupper(trim((string)($srv['airline_nombre'] ?? ''))) !== 'AVIANCA') {
+            $this->redirectWith($volver, 'error', 'El anfitrión solo aplica para AVIANCA.');
             return;
         }
 
@@ -722,6 +727,18 @@ class FlightServicesController extends Controller {
             $this->json(['ok' => false, 'error' => 'Servicio no encontrado.'], 404);
         }
 
+        if (strtoupper(trim((string)($service['airline_nombre'] ?? ''))) !== 'SATENA') {
+            $this->json(['ok' => false, 'error' => 'La firma solo aplica para SATENA.'], 422);
+        }
+        $nombre = trim((string)($_POST['firma_nombre'] ?? ''));
+        $cedula = trim((string)($_POST['firma_cedula'] ?? ''));
+        if ($nombre === '' || $cedula === '') {
+            $this->json(['ok' => false, 'error' => 'Debe indicar el nombre y la cédula de quien firma.'], 422);
+        }
+        if (mb_strlen($nombre) > 150 || !preg_match('/^[0-9A-Za-z.\-]{3,30}$/', $cedula)) {
+            $this->json(['ok' => false, 'error' => 'Nombre o cédula inválidos.'], 422);
+        }
+
         $data = (string)($_POST['firma'] ?? '');
         if (!preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $data, $m)) {
             $this->json(['ok' => false, 'error' => 'Firma inválida.'], 422);
@@ -743,7 +760,7 @@ class FlightServicesController extends Controller {
             $anterior = FLIGHT_SERVICES_UPLOADS_PATH . '/' . basename($service['firma_path']);
             if (is_file($anterior)) @unlink($anterior);
         }
-        $this->model->setFirma($serviceId, $stored);
+        $this->model->setFirma($serviceId, $stored, $nombre, $cedula);
         $this->json(['ok' => true]);
     }
 
@@ -1153,7 +1170,9 @@ class FlightServicesController extends Controller {
                 'title' => 'FIRMA',
                 'color' => '#34495E',
                 'columns' => [
-                    'firma' => 'Firma',
+                    'firma'        => 'Firma',
+                    'firma_nombre' => 'Nombre firmante',
+                    'firma_cedula' => 'Cédula firmante',
                 ],
             ],
         ];
@@ -1739,6 +1758,8 @@ XML;
         foreach ($flatLabels as $i => $label) {
             $width = max(10, min(30, (int)round(mb_strlen($label) * 1.15) + 3));
             if ($label === 'Firma') $width = 22;
+            if ($label === 'Nombre firmante') $width = 28;
+            if ($label === 'Cédula firmante') $width = 18;
             $colsXml .= '<col min="' . ($i + 1) . '" max="' . ($i + 1) . '" width="' . $width . '" customWidth="1"/>';
         }
 

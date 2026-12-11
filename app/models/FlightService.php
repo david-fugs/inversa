@@ -680,9 +680,12 @@ class FlightService extends Model
     }
 
     /** Guardar (o quitar, con null) el nombre del archivo PNG de la firma */
-    public function setFirma(int $id, ?string $firmaPath): bool
+    public function setFirma(int $id, ?string $firmaPath, ?string $nombre = null, ?string $cedula = null): bool
     {
-        $this->db->query("UPDATE flight_services SET firma_path = ? WHERE id = ?", [$firmaPath, $id]);
+        $this->db->query(
+            "UPDATE flight_services SET firma_path = ?, firma_nombre = ?, firma_cedula = ? WHERE id = ?",
+            [$firmaPath, $nombre, $cedula, $id]
+        );
         return true;
     }
 

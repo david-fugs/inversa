@@ -86,7 +86,8 @@ class EgresosController extends Controller {
             'estado' => $estado,
         ];
 
-        [$pagina, $totalPaginas, $offset] = $this->paginar($this->docModel->count($tipo, $q, $archivados, $filtros), self::POR_PAGINA);
+        $total = $this->docModel->count($tipo, $q, $archivados, $filtros);
+        [$pagina, $totalPaginas, $offset] = $this->paginar($total, self::POR_PAGINA);
 
         $this->view('egresos/index', [
             'pageTitle'    => 'Egresos / Legalizaciones',
@@ -103,6 +104,7 @@ class EgresosController extends Controller {
             'tipoFiltro'   => $tipo,
             'sinLote'      => $this->docModel->countSinLote(),
             'pagina'       => $pagina,
+            'total'        => $total,
             'totalPaginas' => $totalPaginas,
         ], 'pagos');
     }
