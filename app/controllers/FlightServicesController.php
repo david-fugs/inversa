@@ -35,8 +35,13 @@ class FlightServicesController extends Controller {
         return $rol === 'Colaborador' && (bool)Session::get('user_puede_subir_pdf');
     }
 
-    /** Firmar / ver / eliminar la firma: solo Administrador y Líder SVC. */
+    /** Ver la firma y subirla la primera vez: Administrador, Líder SVC y Colaborador. */
     private function puedeFirmar(): bool {
+        return in_array(Session::get('user_rol'), ['Administrador', 'Líder SVC', 'Colaborador'], true);
+    }
+
+    /** Reemplazar o eliminar una firma ya subida: el Colaborador no puede. */
+    private function puedeModificarFirma(): bool {
         return in_array(Session::get('user_rol'), ['Administrador', 'Líder SVC'], true);
     }
 
@@ -722,13 +727,17 @@ class FlightServicesController extends Controller {
         if (!$this->puedeFirmar()) {
             $this->json(['ok' => false, 'error' => 'No tiene permiso para firmar.'], 403);
         }
-        $service = $this->model->findById($serviceId);
+        // findFullById incluye airline_nombre (findById no lo trae)
+        $service = $this->model->findFullById($serviceId);
         if (!$service) {
             $this->json(['ok' => false, 'error' => 'Servicio no encontrado.'], 404);
         }
 
         if (strtoupper(trim((string)($service['airline_nombre'] ?? ''))) !== 'SATENA') {
             $this->json(['ok' => false, 'error' => 'La firma solo aplica para SATENA.'], 422);
+        }
+        if (!empty($service['firma_path']) && !$this->puedeModificarFirma()) {
+            $this->json(['ok' => false, 'error' => 'La firma ya fue subida; solo un administrador puede modificarla.'], 403);
         }
         $nombre = trim((string)($_POST['firma_nombre'] ?? ''));
         $cedula = trim((string)($_POST['firma_cedula'] ?? ''));
@@ -789,7 +798,7 @@ class FlightServicesController extends Controller {
     public function deleteFirma(string $id): void {
         $serviceId = (int)$id;
         $volver    = 'flight-services/view/' . $serviceId;
-        if (!$this->puedeFirmar()) {
+        if (!$this->puedeModificarFirma()) {
             $this->redirectWith($volver, 'error', 'No tiene permiso para eliminar la firma.');
             return;
         }

@@ -357,8 +357,10 @@ $puedeGestionarArchivo = in_array($rolActual, ['Administrador', 'Líder SVC'], t
 
 <!-- Firma (mouse o dedo en celular) -->
 <?php
-    $puedeFirmar = in_array($rolActual, ['Administrador', 'Líder SVC'], true);
+    $puedeFirmar = in_array($rolActual, ['Administrador', 'Líder SVC', 'Colaborador'], true);
     $tieneFirma  = !empty($service['firma_path']);
+    // Una vez subida, el Colaborador no puede volver a firmar ni eliminar.
+    $puedeModificarFirma = !$esColaborador;
 ?>
 <?php if ($puedeFirmar && $esSatena): ?>
 <div class="col-md-6">
@@ -375,7 +377,7 @@ $puedeGestionarArchivo = in_array($rolActual, ['Administrador', 'Líder SVC'], t
                      alt="Firma" style="width:100%;max-width:360px;aspect-ratio:3/1;object-fit:contain;border:1px solid #ccc;border-radius:6px;background:#fff;">
             </div>
             <?php endif; ?>
-            <?php if ($puedeFirmar): ?>
+            <?php if ($puedeFirmar && (!$tieneFirma || $puedeModificarFirma)): ?>
             <div id="firma_editor" <?= $tieneFirma ? 'hidden' : '' ?>>
                 <div class="row g-2 mb-2" style="max-width:480px;">
                     <div class="col-sm-7">
@@ -401,7 +403,7 @@ $puedeGestionarArchivo = in_array($rolActual, ['Administrador', 'Líder SVC'], t
                 </div>
                 <div id="firma_msg" class="mt-2" style="font-size:13px;"></div>
             </div>
-            <?php if ($tieneFirma): ?>
+            <?php if ($tieneFirma && $puedeModificarFirma): ?>
             <div class="mt-2 d-flex gap-2" id="firma_acciones">
                 <button type="button" id="firma_cambiar" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil"></i> Volver a firmar</button>
                 <a href="<?= BASE_URL ?>/flight-services/firma-delete/<?= (int)$service['id'] ?>" class="btn btn-outline-danger btn-sm"
